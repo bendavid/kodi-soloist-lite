@@ -2,10 +2,7 @@ import base64
 import os
 import socket
 import struct
-import sys
 import threading
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "service.soloist", "resources", "lib"))
 
 import pytest
 import wsclient

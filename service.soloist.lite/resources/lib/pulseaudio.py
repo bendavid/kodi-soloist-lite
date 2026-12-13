@@ -1,0 +1,286 @@
+"""Route Soloist through PulseAudio or pipewire-pulse, then loopback RTP to Kodi."""
+
+import json
+import os
+import re
+import socket
+import subprocess
+import threading
+from pathlib import Path
+
+import rtp
+import utils
+import xbmc
+
+SINK = "soloist_lite"
+_SAP_PORT = 9875
+
+
+def _pactl(*args, quiet=False):
+    result = subprocess.run(
+        ["pactl", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        env={**os.environ, "LC_ALL": "C"},
+        encoding="utf-8", errors="replace", check=False, timeout=5,
+    )
+    output = result.stdout.strip()
+    if not quiet:
+        utils.debug(f"pactl {' '.join(args)}: {output}")
+    return output if result.returncode == 0 else ""
+
+
+def _pactl_list(kind):
+    try:
+        return json.loads(_pactl("-f", "json", "list", kind, quiet=True) or "[]")
+    except ValueError:
+        return []
+
+
+def _unload_stale():
+    """Only clean up modules in this add-on's private namespace."""
+    stale = []
+    for line in _pactl("list", "short", "modules").splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        index, module, args = parts[:3]
+        if module == "module-null-sink" and any(
+            re.fullmatch(rf"sink_name={SINK}(_[0-9]+)?", arg) for arg in args.split()
+        ):
+            stale.append(index)
+        elif module == "module-rtp-send" and any(
+            re.fullmatch(rf"source={SINK}(_[0-9]+)?\.monitor", arg) for arg in args.split()
+        ):
+            _pactl("unload-module", index)
+    for index in stale:
+        _pactl("unload-module", index)
+
+
+def input_rate(stream):
+    """pactl reports the client's PCM format, before conversion to the sink format."""
+    match = re.search(r"\b(\d+)Hz\b", stream.get("sample_specification", ""), re.IGNORECASE)
+    if match and 8000 <= int(match[1]) <= 192000:
+        return int(match[1])
+    return None
+
+
+def _ours(stream, pid):
+    props = stream.get("properties", {})
+    # Native PipeWire nodes can lack the PulseAudio process properties.
+    if props.get("application.process.id"):
+        return str(props["application.process.id"]) == str(pid)
+    return (
+        props.get("application.process.binary") == "soloist"
+        or props.get("target.object") == SINK
+        or str(props.get("application.name", "")).lower() in ("soloist", "spotify soloist")
+    )
+
+
+class _Subscription:
+    """Coalesce Pulse events. The service periodically checks routing even if this exits."""
+
+    def __init__(self):
+        self.dirty = threading.Event()
+        self.process = subprocess.Popen(
+            ["pactl", "subscribe"], env={**os.environ, "LC_ALL": "C"},
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        self.thread = threading.Thread(target=self._read, daemon=True)
+        self.thread.start()
+
+    def _read(self):
+        with self.process.stdout as lines:
+            for line in lines:
+                if b"sink-input" in line or b"source-output" in line:
+                    self.dirty.set()
+
+    def close(self):
+        rtp.stop_process(self.process, self.thread)
+
+
+class _SapSink:
+    """Swallow module-rtp-send's SAP announcements.
+
+    They go to 127.0.0.1:9875 as well; without a listener every packet earns
+    an ICMP port-unreachable. The Librespot add-on runs `nc -lu` for this.
+    """
+
+    def __init__(self, address):
+        self._stop = threading.Event()
+        self._thread = None
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            self._sock.bind((address, _SAP_PORT))
+        except OSError as e:
+            utils.log(f"SAP port {_SAP_PORT} busy, not listening: {e}")
+            self._sock.close()
+            self._sock = None
+            return
+        # Kodi waits for every add-on thread on shutdown, and close() does not
+        # wake a blocked recv(); poll so the thread notices _stop.
+        self._sock.settimeout(0.5)
+        self._thread = threading.Thread(target=self._drain, daemon=True)
+        self._thread.start()
+
+    def _drain(self):
+        while not self._stop.is_set():
+            try:
+                self._sock.recv(4096)
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+
+    def close(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=2)
+        if self._sock:
+            self._sock.close()
+
+
+def sdp(address, port, rate, bits, payload):
+    return (
+        "v=0\r\n"
+        f"o=- 0 0 IN IP4 {address}\r\n"
+        "s=Soloist Lite\r\n"
+        f"c=IN IP4 {address}\r\n"
+        "t=0 0\r\n"
+        f"m=audio {port} RTP/AVP {payload}\r\n"
+        f"a=rtpmap:{payload} L{bits}/{rate}/2\r\n"
+    )
+
+
+class RtpSink:
+    """Keep the named input alive across changes so audio never escapes to HDMI."""
+
+    def __init__(self, port, sdp_path, fixed_rate=0, high_precision=True):
+        self.url = str(sdp_path)
+        self.endpoint = ("127.0.0.1", port)
+        self.fixed_rate = fixed_rate
+        self.preferred = fixed_rate or 44100
+        self.rate = None
+        self.pid = None
+        self._sinks = {}
+        self._sender = self._module = self._sap = None
+        self._high_precision = high_precision and bool(rtp.recorder())
+        self._reported = None
+        info = json.loads(_pactl("-f", "json", "info", quiet=True) or "{}")
+        if not info.get("server_name"):
+            raise RuntimeError("Cannot reach the audio server with pactl -f json info")
+        self.pipewire = "pipewire" in info["server_name"].lower()
+        utils.log(f"Audio server: {info['server_name']}")
+        _unload_stale()
+        self._watch = _Subscription()
+        try:
+            self._sink_for(self.preferred)
+        except Exception:
+            self.close()
+            raise
+
+    def _sink_for(self, rate):
+        if rate not in self._sinks:
+            name = SINK if rate == self.preferred else f"{SINK}_{rate}"
+            args = (
+                "load-module", "module-null-sink", f"sink_name={name}",
+                "format=float32le", f"rate={rate}", "channels=2",
+                "sink_properties=device.class=abstract",
+            )
+            # Native PulseAudio otherwise buffers up to two seconds before
+            # the first packet. Older versions don't understand norewinds.
+            module = "" if self.pipewire else _pactl(*args, "norewinds=yes")
+            if not module:
+                module = _pactl(*args)
+            if not module:
+                raise RuntimeError(f"Cannot load module-null-sink at {rate} Hz")
+            self._sinks[rate] = name, module
+        return self._sinks[rate][0]
+
+    def _start(self, name, rate):
+        monitor = f"{name}.monitor"
+        address, port = self.endpoint
+        bits, payload = 24, 127
+        if self._high_precision:
+            self._sender = rtp.Sender(monitor, rate, self.endpoint)
+        else:
+            bits = 16
+            # PipeWire's RTP module binds the SAP port itself.
+            if not self.pipewire:
+                if rate == 44100:
+                    payload = 10
+                self._sap = _SapSink(address)
+            self._module = _pactl(
+                "load-module", "module-rtp-send", f"source={monitor}",
+                f"destination_ip={address}", f"port={port}", "format=s16be",
+                f"rate={rate}", "channels=2", "inhibit_auto_suspend=always",
+            )
+            if not self._module:
+                raise RuntimeError("Cannot start RTP sender. Install parec or module-rtp-send")
+        path = Path(self.url)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(sdp(address, port, rate, bits, payload).encode("ascii"))
+        tmp.replace(path)
+        self.rate = rate
+        utils.log(f"Kodi input: L{bits}, stereo, {rate} Hz, RTP payload {payload}")
+
+    def _ensure_monitor(self, name):
+        sources = {s["index"]: s["name"] for s in _pactl_list("sources")}
+        for output in _pactl_list("source-outputs"):
+            if self._sender:
+                pid = output.get("properties", {}).get("application.process.id")
+                ours = str(pid) == str(self._sender.process.pid)
+            else:
+                ours = str(output.get("owner_module")) == self._module
+            source = sources.get(output["source"], output["source"])
+            if ours and source != name + ".monitor":
+                _pactl("move-source-output", str(output["index"]), name + ".monitor")
+
+    def refresh(self, force=False, wait_for_input=False):
+        """Return True when Kodi must open a new description, including the first one."""
+        if self._sender and not self._sender.thread.is_alive():
+            utils.log("24-bit capture stopped, falling back to 16-bit RTP", xbmc.LOGWARNING)
+            self.stop()
+            self._high_precision = False
+        if not (force or self._watch.dirty.is_set() or self.rate is None):
+            return False
+        self._watch.dirty.clear()
+        streams = [s for s in _pactl_list("sink-inputs") if _ours(s, self.pid)]
+        # On a gapless transition, prefer the newest uncorked input.
+        active = max(streams, key=lambda s: (not s.get("corked"), s["index"]), default={})
+        observed = input_rate(active)
+        if not (observed or self.rate or self.fixed_rate) and wait_for_input:
+            return False
+        if observed and observed != self._reported:
+            self._reported = observed
+            utils.log(f"Soloist input: {active['sample_specification']}")
+        rate = self.fixed_rate or observed or self.rate or self.preferred
+        name = self._sink_for(rate)
+        if streams:
+            sinks = {s["index"]: s["name"] for s in _pactl_list("sinks")}
+            for stream in streams:
+                if sinks.get(stream["sink"], stream["sink"]) != name:
+                    _pactl("move-sink-input", str(stream["index"]), name)
+        if self.rate == rate:
+            self._ensure_monitor(name)
+            return False
+        self.stop()
+        self._start(name, rate)
+        return True
+
+    def stop(self):
+        if self._sender:
+            self._sender.close()
+            self._sender = None
+        if self._module:
+            _pactl("unload-module", self._module)
+            self._module = None
+        if self._sap:
+            self._sap.close()
+            self._sap = None
+        self.rate = None
+
+    def close(self):
+        self._watch.close()
+        self.stop()
+        for _, module in reversed(self._sinks.values()):
+            _pactl("unload-module", module)
+        self._sinks.clear()

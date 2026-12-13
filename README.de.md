@@ -1,160 +1,131 @@
-![Soloist für Kodi](assets/banner.png)
+![Soloist Lite](assets/banner.png)
 
-# Soloist für Kodi
+# Soloist Lite
 
 [English](README.md) · **Deutsch**
 
-**Spotify Connect für Kodi auf LibreELEC: Die Box erscheint in der Spotify-App
-als Gerät, und die Musik läuft über Kodi, mit Titel und Cover auf dem
-Fernseher.**
+Soloist Lite macht Kodi unter Linux zu einem Spotify-Connect-Gerät. Wähle in
+der Spotify-App **Kodi** aus. Kodi spielt die Musik ab und zeigt Titel,
+Interpret und Cover. Das Add-on startet und beendet [Spotify Soloist](https://developer.spotify.com/documentation/soloist)
+direkt. Es braucht weder Docker noch einen systemd-Dienst oder LibreELEC.
 
-Grundlage ist [Spotify Soloist](https://developer.spotify.com/documentation/soloist),
-der offizielle Headless-Client von Spotify. librespot-basierte Lösungen
-scheitern bei neu angelegten Spotify-Accounts oft am „Audio key error“.
-Soloist als offizieller Client sollte davon nicht betroffen sein.
-
-> Dieses Addon ist ein inoffizielles Projekt und steht in keiner Verbindung zu
-> Spotify. Soloist selbst ist proprietäre Software von Spotify und wird zur
-> Laufzeit direkt von Spotify heruntergeladen. Es ist nicht Teil dieses Repos.
-
----
-
-## Voraussetzungen
-
-| | |
-|---|---|
-| Gerät | Raspberry Pi 5 (aarch64), getestet. aarch64, armv7 und x86_64 sollten laufen. |
-| System | LibreELEC 12 mit Kodi 21 „Omega“ |
-| Addon | **Docker** (`service.system.docker`) aus dem LibreELEC-Repository |
-| Spotify | ein **Soloist-API-Key**, erzeugt mit einem Premium-Account. Verbinden können sich danach laut Spotify auch Free-Accounts. |
+Soloist Lite ist ein unabhängiger Fork von [Soloist für Kodi](https://github.com/willheisenberg/kodi-soloist)
+und steht in keiner Verbindung zu Spotify. Das Add-on lädt den proprietären
+Client auf deinem Gerät direkt von Spotify herunter. **Soloist hat dieselben
+Rechte wie Kodi. Läuft Kodi als root, läuft auch Soloist als root.** Damit
+hat Soloist Zugriff auf dieselben Dateien und Geräte.
 
 ## Installation
 
-1. **API-Key erzeugen:** mit dem Premium-Account unter
-   <https://developer.spotify.com/dashboard/soloist> einloggen und einen Key anlegen.
-2. **Key auf der Box ablegen**, ohne dass er im Shell-Verlauf landet:
-   ```
-   mkdir -p /storage/.config/soloist && chmod 700 /storage/.config/soloist
-   read -rs KEY && printf '%s' "$KEY" > /storage/.config/soloist/api_key && unset KEY
-   chmod 600 /storage/.config/soloist/api_key
-   ```
-   Nach `read` den Key einfügen und Enter drücken. Dabei wird nichts angezeigt.
-3. **Repository installieren:**
-   [`repository.soloist-1.0.0.zip`](https://github.com/willheisenberg/kodi-soloist/raw/main/repo/repository.soloist/repository.soloist-1.0.0.zip)
-   herunterladen und auf die Box kopieren. In Kodi einmalig
-   **Einstellungen → System → Add-ons → Unbekannte Quellen** erlauben, dann
-   **Add-ons → Aus ZIP-Datei installieren**.
-4. **Addon installieren:** **Add-ons → Aus Repository installieren → Soloist
-   Repository → Dienste → Soloist**. Updates kommen danach automatisch.
+1. Prüfe die [Voraussetzungen](#voraussetzungen). Deaktiviere gegebenenfalls
+   zuerst das ursprüngliche Soloist-Add-on. Beide verwenden dieselben Ports.
+2. Erstelle mit einem Spotify-Premium-Konto im [Soloist-Dashboard](https://developer.spotify.com/dashboard/soloist)
+   einen persönlichen API-Key. Eine [Anleitung](https://developer.spotify.com/personal/documentation/soloist/tutorials/getting-started)
+   findest du bei Spotify.
+3. Lade die [ZIP-Datei des Soloist Lite Repository](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/repository.soloist.lite/repository.soloist.lite-1.0.0.zip)
+   herunter. Aktiviere in Kodi **Einstellungen → System → Addons → Unbekannte
+   Quellen** und wähle die Datei unter **Addons → Aus ZIP-Datei installieren**.
+4. Installiere **Aus Repository installieren → Soloist Lite Repository →
+   Dienste → Soloist Lite**. Kodi kann das Add-on dann automatisch aktualisieren.
+5. Öffne **Programm-Addons → Soloist Lite → Soloist-API-Key eingeben**. Nach
+   der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
+   selben Netzwerk das Gerät **Kodi** aus.
 
-Ohne Repository geht es auch: das aktuelle `service.soloist-*.zip` aus den
-[Releases](https://github.com/willheisenberg/kodi-soloist/releases) als
-ZIP-Datei installieren. Updates muss man dann von Hand einspielen.
+Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.0.0.zip).
+Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
+Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
-Beim ersten Start baut das Addon das Container-Image `kodi-soloist:<version>`.
-Auf einem Pi 5 dauert das etwa eine Minute. Danach erscheint die Box in der
-Spotify-App unter „Geräte“ als **Kodi**.
+## Voraussetzungen
 
-## Bedienung
+- Getestet unter Linux mit Kodi 21 Omega und Python 3.11. Im Kodi-Profil
+  muss die Ausführung heruntergeladener Programme erlaubt sein.
+- x86-64, ARM64 oder ARMv7 Hard-Float mit glibc. Die für diese Version
+  geprüften Linux-Builds von Soloist benötigen mindestens glibc 2.38.
+  Die Anforderungen können sich mit neuen Builds ändern.
+- PulseAudio oder PipeWire mit `pipewire-pulse` für den Kodi-Benutzer.
+  Das Add-on benötigt `pactl` mit JSON-Ausgabe und `module-null-sink`.
+  Für 24-Bit-Audio muss `parec` oder `pacat` installiert sein, für 16 Bit
+  `module-rtp-send`. Viele Distributionen liefern die Kommandozeilenprogramme
+  im Paket `pulseaudio-utils`.
+- Falls Soloist `libatomic.so.1` benötigt, prüft der Linux-Loader zuerst
+  die Systembibliotheken. Bei Bedarf bietet Kodi die Installation von
+  [tools.libatomic](tools.libatomic/README.md) an. Nur Soloist erhält den
+  zusätzlichen Bibliothekspfad. Systemdateien und die Umgebung von Kodi
+  bleiben unverändert. Das Add-on liefert keine neuere glibc mit.
 
-- **In der Spotify-App** die Box als Gerät wählen und abspielen. Kodi zeigt
-  Titel, Interpret und Cover.
-- **Pause, Weiter und Stopp in Kodi** werden an Spotify weitergegeben.
-- **Startet Kodi etwas anderes**, etwa ein Video, pausiert Spotify.
-- **In Kodi** steht Soloist bei den Programm-Addons. Ein Klick zeigt den
-  Status („Spielt: …“, „Bereit …“) und bietet *Spotify-Gerät freigeben* und
-  *Einstellungen*. Der Dienst selbst liegt unter *Meine Add-ons → Dienste*.
-- **Lautstärke:** Standardmäßig regelt die Spotify-App die Lautstärke. Wer nur
-  am Receiver regeln will, schaltet in den Einstellungen *Lautstärke immer auf
-  100 % halten* ein. Verschiebt dann jemand den Regler in der App, springt er
-  zurück.
+## Audio und Wiedergabe
 
-## Einstellungen
+**Automatisch** übernimmt die PCM-Abtastrate, die Soloist an den Audioserver
+schickt. Das Add-on reagiert auf Änderungen der Audiostreams und liest das
+Format über `pactl` aus. Die Abtastrate wird unabhängig von den
+Diagnosemeldungen von Soloist ermittelt. Wenn Soloist die Abtastrate bereits
+geändert hat, ist die ursprüngliche Rate hier nicht mehr verfügbar. Bei einem
+Wechsel öffnet Kodi den lokalen RTP-Stream mit einer neuen SDP-Beschreibung.
+Dabei kann eine kurze Pause entstehen.
 
-| Einstellung | Standard | |
-|---|---|---|
-| Gerätename | `Kodi` | Name in der Spotify-App |
-| Lautstärke immer auf 100 % halten | aus | An: Soloist bleibt auf 100 %, geregelt wird nur am Receiver |
-| Anfangslautstärke | 80 % | nur sichtbar, wenn die Lautstärke nicht auf 100 % gehalten wird |
-| Laufende Kodi-Wiedergabe nicht unterbrechen | aus | An: Spotify pausiert, solange Kodi etwas anderes abspielt |
-| Cache-Größe | 500 MB | *Erweitert* |
-| WebSocket-Port / RTP-Port | 24879 / 23433 | *Erweitert*, nur localhost. Den RTP-Port nicht ändern, wenn der PartyQueue-Bot mitläuft. |
+Die virtuellen Stereo-Ausgänge arbeiten mit **32-Bit-Gleitkommazahlen**.
+Standardmäßig liest das Add-on den Monitor als 24-Bit-PCM mit ganzzahligen
+Samples aus und sendet **RTP L24** über die lokale Netzwerkschnittstelle
+an Kodi. Fehlt das Aufnahmeprogramm oder wird es beendet, wechselt das
+Add-on auf 16 Bit. Für dauerhaft 16 Bit deaktiviere unter **Erweitert** die
+Option **24-Bit-Audio verwenden, wenn verfügbar**.
 
-## Zusammenspiel mit dem PartyQueue-Bot
+Audioserver, Kodi und Ausgabegerät können die Abtastrate weiterhin ändern.
+Wenn dein Receiver den Wechsel unterstützt, versuche in den Audioeinstellungen
+von Kodi **Beste Übereinstimmung**. Für Geräte mit Problemen beim Umschalten
+stehen **44,1 kHz** und **48 kHz** als feste Werte zur Verfügung. Eine
+bitgenaue Ausgabe ist nicht garantiert.
 
-Mit dem [KodiMediaBot](https://github.com/willheisenberg/KodiMediaBot) können
-sich Bot und Spotify einfach gegenseitig ablösen:
+- Pause, Fortsetzen und Stopp in Kodi steuern Spotify. Startest du in Kodi
+  einen anderen Inhalt, pausiert Spotify. Die Option **Laufende Kodi-Wiedergabe
+  nicht unterbrechen** schützt eine bereits laufende Wiedergabe.
+- Der Gerätename ist standardmäßig **Kodi**, die Anfangslautstärke **80 %**.
+  Mit **Lautstärke immer auf 100 % halten** kannst du die Lautstärke am
+  Receiver regeln.
+- Im Programm-Add-on kannst du den Status abfragen, das Gerät freigeben,
+  den API-Key ändern und die Einstellungen öffnen. Bei Änderungen der
+  Einstellungen startet der Client neu.
 
-- **Spotify übernimmt:** Was der Bot gerade gespielt hat, stoppt. Das Panel
-  zeigt `Spotify: Titel – Interpret`.
-- **Spotify stoppt oder pausiert:** Es passiert nichts von selbst.
-- **Stopp im Bot, oder der Bot spielt selbst etwas ab:** Die Box gibt das
-  Spotify-Gerät frei, und die App legt die Wiedergabe zurück aufs Handy.
-  Solange ein anderes Gerät spielt, lässt das Addon Kodi in Ruhe.
+## Betrieb und Fehlersuche
 
-Dafür schicken sich Addon und Bot Kodi-Benachrichtigungen:
+Das Profil liegt unter `special://profile/addon_data/service.soloist.lite/`.
+Die verdeckte Eingabe speichert den Schlüssel in der Datei `api_key` mit
+Zugriff nur für den Eigentümer. Du kannst sie auch mit den Rechten `0600`
+selbst anlegen. Fehlt die Datei, liest der Dienst unter LibreELEC auch
+`/storage/.config/soloist/api_key`. Der Schlüssel gelangt über die
+Standardeingabe zu `soloist setup-api-key`. Schütze das Profil und seine
+Sicherungen einschließlich der Zugangsdaten in `runtime/state`.
 
-| Richtung | Meldung | Bedeutung |
-|---|---|---|
-| Addon → Clients | `Other.soloist_takeover` (sender `service.soloist`) | Spotify startet gleich, und zwar *bevor* Kodi den vorherigen Titel als gestoppt meldet |
-| Client → Addon | `JSONRPC.NotifyAll` mit `message: "soloist_release"` | Spotify-Gerät freigeben (`deactivate`); den Spotify-Stream in Kodi stoppt oder ersetzt der Client selbst |
+Der Dienst lädt den Client beim ersten Start herunter und aktualisiert ihn
+beim nächsten Start nach sieben Tagen oder bei Ablauf des Builds. Der
+Audio-Cache ist standardmäßig auf 500 MB begrenzt. Suche bei Problemen in
+`kodi.log` nach `service.soloist.lite:` und prüfe `pactl -f json info` als
+Kodi-Benutzer. Vergleiche während der Wiedergabe die Einträge `Soloist input`
+und `Kodi input` für Abtastrate und Sampleformat.
 
-## Aufbau
-
-```
-Spotify-App ──Connect──▶ Soloist (Docker-Container, isoliert)
-                            │ PulseAudio (Senke "soloist")
-                            ▼
-                   module-rtp-send ──▶ RTP 127.0.0.1:23433 (48 kHz) ──▶ Kodi-Player
-                            ▲                         (über soloist.sdp)
-   Kodi-Addon ◀──WebSocket 127.0.0.1:24879── Titel, Cover, Status
-```
-
-- **48 kHz, beschrieben durch eine SDP-Datei.** Kodi spielt den RTP-Stream
-  über `addon_data/service.soloist/soloist.sdp` ab, die das Addon beim Start
-  schreibt. Ohne eine solche Datei spielt Kodi RTP nur mit 44,1 kHz, und
-  44,1 kHz über HDMI kann nach dem Einschalten eines AV-Receivers zu hoch
-  klingen und knistern.
-
-- **Soloist ist closed source** und läuft deshalb in einem Container: als
-  normaler Benutzer (uid 1000), mit schreibgeschütztem Dateisystem, ohne
-  Capabilities und mit `no-new-privileges`. Er bekommt nur den
-  PulseAudio-Socket, ein eigenes Volume `soloist-data` und das Host-Netzwerk,
-  das Spotify Connect zum Auffinden im WLAN braucht. An `/storage`, Tokens
-  anderer Dienste und Docker kommt er nicht heran.
-- **Das Binary ist nicht im Addon enthalten**, weil Spotify die Weitergabe
-  verbietet. Der Container lädt es bei jedem Start von Spotifys CDN. Builds
-  laufen nach 90 Tagen ab (Exit-Code 10), dann genügt ein Neustart.
-- **Secrets** (API-Key, PulseAudio-Cookie) gehen über stdin in den Container,
-  nicht als Docker-Argument oder eingebundene Datei. Weil Soloist den Key nur
-  als Kommandozeilenargument annimmt, ist er während der Laufzeit in `ps` auf
-  der Box sichtbar, und zwar nur für root.
-- Das Weiterleiten des Tons per PulseAudio-Senke und RTP stammt aus dem
-  [Librespot-Addon von LibreELEC](https://github.com/LibreELEC/LibreELEC.tv/tree/master/packages/addons/service/librespot)
-  (GPL-2.0-only).
-
-## Fehlersuche
-
-Die wichtigsten Ereignisse stehen in `kodi.log` mit dem Präfix
-`service.soloist:`. Jeden Befehl an Soloist und jedes Ereignis von Soloist
-sieht man erst mit eingeschaltetem Debug-Logging in Kodi.
+WebSocket (24879) und RTP (23433) verwenden localhost. Für
+[PartyQueue](https://github.com/willheisenberg/KodiMediaBot) solltest du den
+RTP-Port beibehalten und Absenderfilter auf `service.soloist.lite` umstellen.
+Das Add-on sendet vor der Wiedergabe `Other.soloist_takeover` und akzeptiert
+`soloist_release` über `JSONRPC.NotifyAll`. Der aufrufende Client stoppt oder
+ersetzt anschließend den Stream in Kodi. Der Spotify-Benutzername steht
+unter `Window(Home).Property(soloist.user)` zur Verfügung.
 
 ## Entwicklung
 
-```
-python -m pytest -q     # Tests für die Teile ohne Kodi (WebSocket, Metadaten)
+```sh
+./scripts/build-zip.sh    # einzelne ZIP-Dateien in dist/
+./scripts/build-repo.sh   # Kodi-Index, Grafiken und ZIP-Dateien in repo/
+python3 -m pytest -q
 ruff check .
-./scripts/build-zip.sh  # dist/service.soloist-<version>.zip
-./scripts/build-repo.sh # repo/: Kodi-Repository mit den aktuellen Versionen
 ```
 
-Ein Release erreicht die Nutzer des Repositorys, sobald die Version in
-`service.soloist/addon.xml` erhöht, `./scripts/build-repo.sh` gelaufen und
-`repo/` auf `main` gepusht ist.
+Für ein Update die Version in der jeweiligen `addon.xml` erhöhen, das
+Repository neu bauen und `repo/` zusammen mit dem Quellcode auf `main`
+veröffentlichen. Die Tests vergleichen die Pakete mit dem Quellcode und
+prüfen die Hashwerte der Bibliotheken.
 
-Kodi auf LibreELEC 12 bringt Python 3.11 mit, der Code muss dazu kompatibel
-bleiben. Icon, Fanart und Banner entstehen aus den SVG-Dateien in `assets/`.
-
-## Lizenz
-
-GPL-2.0-only, siehe [LICENSE](LICENSE).
+Das Add-on steht unter der [GPL-2.0-only](LICENSE). Die Weiterleitung über
+PulseAudio und RTP stammt aus dem [librespot-Add-on von LibreELEC](https://github.com/LibreELEC/LibreELEC.tv/tree/master/packages/addons/service/librespot).
+Das separate [libatomic-Add-on](tools.libatomic/README.md) enthält seine eigene
+Lizenz, die GCC Runtime Library Exception und Hinweise zum Quellcode.

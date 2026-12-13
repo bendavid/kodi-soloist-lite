@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="tools.libatomic" name="libatomic for Linux" version="1.0.0" provider-name="bendavid">
+  <requires>
+    <import addon="xbmc.python" version="3.0.1"/>
+  </requires>
+  <extension point="xbmc.python.module" library="lib"/>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Optional GCC atomic runtime for Linux add-ons</summary>
+    <summary lang="de_DE">Optionale GCC-Atomics-Bibliothek für Linux-Addons</summary>
+    <description lang="en_GB">Provides private copies of libatomic.so.1 for x86-64, ARM64 and ARMv7 hard-float. Only needed on systems where this library is missing. No system files are changed.</description>
+    <description lang="de_DE">Private Kopien von libatomic.so.1 für x86-64, ARM64 und ARMv7 Hard-Float. Nur nötig, wenn die Bibliothek im System fehlt. Ändert keine Systemdateien.</description>
+    <platform>linux</platform>
+    <license>GPL-3.0-or-later WITH GCC-exception-3.1</license>
+    <source>https://packages.debian.org/source/bookworm/gcc-12</source>
+  </extension>
+</addon>

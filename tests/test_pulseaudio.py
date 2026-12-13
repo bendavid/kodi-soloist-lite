@@ -1,130 +1,157 @@
+import io
 import json
-import os
-import sys
-import types
+import struct
+import threading
+from types import SimpleNamespace
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "service.soloist", "resources", "lib"))
-
-
-class _Addon:
-    def getAddonInfo(self, key):
-        return "service.soloist"
-
-    def getSetting(self, key):
-        return ""
+import pulseaudio as pa
+import pytest
+import rtp
 
 
-def _module(name, **attributes):
-    """Register a stand-in, or add missing attributes to one another test registered."""
-    module = sys.modules.setdefault(name, types.ModuleType(name))
-    for key, value in attributes.items():
-        module.__dict__.setdefault(key, value)
+def spotify(rate, sink=23, index=21, **props):
+    return {
+        "index": index, "sink": sink, "sample_specification": f"float32le 2ch {rate}Hz",
+        "properties": props or {"application.process.binary": "soloist"},
+    }
 
 
-# Kodi's Python API only exists inside Kodi.
-_module("xbmc", LOGINFO=1, LOGDEBUG=0, LOGWARNING=2, log=lambda message, level=1: None)
-_module("xbmcgui")
-_module("xbmcaddon", Addon=_Addon)
+class Pactl:
+    """Serve PulseAudio JSON, recording all routing and module changes."""
 
-import pulseaudio
-
-SOURCES = [{"index": 23, "name": "soloist.monitor"}, {"index": 25, "name": "tv_hdmi.monitor"}]
-SINKS = [{"index": 23, "name": "soloist"}, {"index": 24, "name": "tv_hdmi"}]
-
-
-def _rtp_output(source, owner="48"):
-    return {"index": 11, "owner_module": owner, "source": source}
-
-
-def _spotify_input(sink):
-    return {"index": 21, "sink": sink, "properties": {"application.process.binary": "soloist"}}
-
-
-class _Pactl:
-    """Answers pactl like the PulseAudio server on the Pi and records the moves."""
-
-    def __init__(self, source_outputs, sink_inputs):
+    def __init__(self):
+        self.name = "pulseaudio"
         self.lists = {
-            "sources": SOURCES, "sinks": SINKS,
-            "source-outputs": source_outputs, "sink-inputs": sink_inputs,
+            "sinks": [{"index": 23, "name": pa.SINK}, {"index": 24, "name": "tv_hdmi"}],
+            "sources": [{"index": 23, "name": pa.SINK + ".monitor"}, {"index": 25, "name": "tv.monitor"}],
+            "source-outputs": [{"index": 11, "owner_module": "48", "source": 23}],
+            "sink-inputs": [spotify(44100)],
         }
         self.moves = []
+        self.loaded = []
+        self.unloaded = []
 
     def __call__(self, *args, quiet=False):
+        if args == ("-f", "json", "info"):
+            return json.dumps({"server_name": self.name})
         if args[:3] == ("-f", "json", "list"):
             return json.dumps(self.lists[args[3]])
+        if args[0] == "load-module":
+            self.loaded.append(args)
+            return str(46 + len(self.loaded))
+        if args[0] == "unload-module":
+            self.unloaded.append(args[1])
         if args[0] in ("move-source-output", "move-sink-input"):
             self.moves.append(args)
         return ""
 
 
-def _sink(monkeypatch, source_outputs, sink_inputs):
-    pactl = _Pactl(source_outputs, sink_inputs)
-    monkeypatch.setattr(pulseaudio, "_pactl", pactl)
-    sink = pulseaudio.RtpSink.__new__(pulseaudio.RtpSink)
-    sink.sink = "soloist"
-    sink._modules = ["47", "48"]
-    return sink, pactl
+@pytest.fixture
+def pactl(monkeypatch):
+    controller = Pactl()
+    monkeypatch.setattr(pa, "_pactl", controller)
+    monkeypatch.setattr(pa, "_SapSink", lambda addr: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(pa, "_Subscription", lambda: SimpleNamespace(dirty=threading.Event(), close=lambda: None))
+    return controller
 
 
-def test_correct_routing_moves_nothing(monkeypatch):
-    sink, pactl = _sink(monkeypatch, [_rtp_output(23)], [_spotify_input(23)])
-    sink.ensure_routed()
+def make_sink(tmp_path, fixed_rate=0, high_precision=False):
+    sink = pa.RtpSink(23433, tmp_path / "soloist.sdp", fixed_rate, high_precision)
+    sink.pid = 1337
+    return sink
+
+
+def test_correct_routing_moves_nothing(pactl, tmp_path):
+    sink = make_sink(tmp_path)
+    assert sink.refresh()
+    assert not sink.refresh(force=True)
     assert pactl.moves == []
 
 
-def test_moved_rtp_stream_is_moved_back(monkeypatch):
-    sink, pactl = _sink(monkeypatch, [_rtp_output(25)], [_spotify_input(23)])
-    sink.ensure_routed()
-    assert pactl.moves == [("move-source-output", "11", "soloist.monitor")]
+def test_moved_streams_are_moved_back_and_foreign_streams_are_untouched(pactl, tmp_path):
+    sink = make_sink(tmp_path)
+    sink.refresh()
+    pactl.lists["source-outputs"] = [
+        {"index": 11, "owner_module": "48", "source": 25},
+        {"index": 12, "owner_module": 100, "source": 25},
+    ]
+    pactl.lists["sink-inputs"] = [
+        spotify(44100, 24),
+        spotify(48000, 24, 22, **{"application.process.id": "10", "application.process.binary": "soloist"}),
+    ]
+    sink.refresh(force=True)
+    assert pactl.moves == [
+        ("move-sink-input", "21", pa.SINK),
+        ("move-source-output", "11", pa.SINK + ".monitor"),
+    ]
 
 
-def test_moved_spotify_stream_is_moved_back(monkeypatch):
-    sink, pactl = _sink(monkeypatch, [_rtp_output(23)], [_spotify_input(24)])
-    sink.ensure_routed()
-    assert pactl.moves == [("move-sink-input", "21", "soloist")]
+@pytest.mark.parametrize(("server", "pt"), [("pulseaudio", 10), ("PulseAudio (on PipeWire 1.6)", 127)])
+def test_auto_switch_reuses_sinks_and_describes_actual_payload(pactl, tmp_path, server, pt):
+    pactl.name = server
+    sink = make_sink(tmp_path)
+    path = tmp_path / "soloist.sdp"
+    assert sink.refresh()
+    assert (sink._sap is None) == sink.pipewire
+    assert f"a=rtpmap:{pt} L16/44100/2\r\n".encode() in path.read_bytes()
+    pactl.lists["sink-inputs"] = [spotify(48000, **{"target.object": pa.SINK})]
+    sink._watch.dirty.set()
+    assert sink.refresh()
+    assert sink.rate == 48000
+    assert b"a=rtpmap:127 L16/48000/2\r\n" in path.read_bytes()
+    assert pactl.moves == [("move-sink-input", "21", pa.SINK + "_48000")]
+    assert pactl.unloaded == ["48"]
+    pactl.lists["sink-inputs"] = [spotify(44100, **{"application.process.id": "1337"})]
+    assert sink.refresh(force=True)
+    assert sink.rate == 44100
+    assert sum("module-null-sink" in args for args in pactl.loaded) == 2
+    sink.close()
+    assert sorted(pactl.unloaded) == ["47", "48", "49", "50", "51"]
 
 
-def test_foreign_rtp_stream_is_left_alone(monkeypatch):
-    sink, pactl = _sink(monkeypatch, [_rtp_output(23), _rtp_output(25, owner="99")], [])
-    sink.ensure_routed()
-    assert pactl.moves == []
+def test_fixed_48khz_with_44100_input(pactl, tmp_path):
+    sink = make_sink(tmp_path, 48000)
+    sink.refresh()
+    null_sink, sender = pactl.loaded
+    assert {"rate=48000", "format=float32le", "channels=2"} <= set(null_sink)
+    assert {"format=s16be", "rate=48000", "channels=2", "port=23433"} <= set(sender)
+    sdp = (tmp_path / "soloist.sdp").read_bytes()
+    assert b"m=audio 23433 RTP/AVP 127\r\n" in sdp
+    assert b"a=rtpmap:127 L16/48000/2\r\n" in sdp
+    assert b"c=IN IP4 127.0.0.1\r\n" in sdp
 
 
-class _NoSap:
-    def __init__(self, address):
-        pass
-
-    def close(self):
-        pass
-
-
-def test_sink_streams_48khz_described_by_sdp_file(monkeypatch, tmp_path):
-    loaded = []
-
-    def pactl(*args, quiet=False):
-        if args[0] == "load-module":
-            loaded.append(args)
-            return str(len(loaded))
-        return ""
-
-    monkeypatch.setattr(pulseaudio, "_pactl", pactl)
-    monkeypatch.setattr(pulseaudio, "_SapSink", _NoSap)
-    sdp_path = tmp_path / "soloist.sdp"
-    sink = pulseaudio.RtpSink("soloist", 23433, str(sdp_path))
-
-    assert sink.url == str(sdp_path)
-    null_sink, rtp = loaded
-    assert "rate=48000" in null_sink and "channels=2" in null_sink
-    assert {"format=s16be", "rate=48000", "channels=2", "port=23433"} <= set(rtp)
-    sdp = sdp_path.read_bytes().decode()
-    assert "m=audio 23433 RTP/AVP 127\r\n" in sdp
-    assert "a=rtpmap:127 L16/48000/2\r\n" in sdp
-    assert "c=IN IP4 127.0.0.1\r\n" in sdp
+def test_wait_for_first_input_no_churn_on_missing_or_broken_query(pactl, tmp_path, monkeypatch):
+    sink = make_sink(tmp_path)
+    pactl.lists["sink-inputs"] = []
+    assert not sink.refresh(wait_for_input=True)
+    assert sink.rate is None
+    pactl.lists["sink-inputs"] = [spotify(32000)]
+    assert sink.refresh()
+    assert sink.rate == 32000
+    monkeypatch.setattr(pa, "_pactl", lambda *args, quiet=False: "bad json")
+    assert not sink.refresh(force=True)
+    assert sink.rate == 32000
 
 
-def test_pactl_failure_moves_nothing(monkeypatch):
-    sink, pactl = _sink(monkeypatch, [], [])
-    monkeypatch.setattr(pulseaudio, "_pactl", lambda *args, quiet=False: "")
-    sink.ensure_routed()
-    assert pactl.moves == []
+def test_l24_and_fallback_on_failed_recorder(pactl, tmp_path, monkeypatch):
+    monkeypatch.setattr(rtp, "recorder", lambda: "/usr/bin/parec")
+    sender = SimpleNamespace(thread=SimpleNamespace(is_alive=lambda: False), close=lambda: None)
+    monkeypatch.setattr(rtp, "Sender", lambda *args: sender)
+    sink = make_sink(tmp_path, high_precision=True)
+    assert sink.refresh()
+    path = tmp_path / "soloist.sdp"
+    assert b"127 L24/44100/2" in path.read_bytes()
+    assert sink.refresh()
+    assert b"10 L16/44100/2" in path.read_bytes()
+
+
+def test_l24_packet_bytes_sequence_and_timestamps_across_wrap(monkeypatch):
+    monkeypatch.setattr(rtp.os, "urandom", lambda n: struct.pack("!HII", 65535, 2**32-100, 42))
+    pcm = bytes.fromhex("100003 fffffe") * (rtp.FRAMES + 1)
+    packets = []
+    rtp.stream(io.BytesIO(pcm), packets.append)
+    assert len(packets) == 2
+    assert rtp.HEADER.unpack_from(packets[0]) == (128, 127, 65535, 2**32-100, 42)
+    assert rtp.HEADER.unpack_from(packets[1]) == (128, 127, 0, rtp.FRAMES-100, 42)
+    assert b"".join(p[12:] for p in packets) == pcm

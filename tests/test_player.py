@@ -1,79 +1,6 @@
-import os
-import sys
-import types
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "service.soloist", "resources", "lib"))
-
-URL = "rtp://127.0.0.1:23433"
-
-
-class _Tag:
-    def __getattr__(self, name):
-        return lambda *args: None
-
-
-class _ListItem:
-    def __init__(self, path=""):
-        pass
-
-    def setProperties(self, properties):
-        pass
-
-    def setArt(self, art):
-        pass
-
-    def getMusicInfoTag(self):
-        return _Tag()
-
-
-class _KodiPlayer:
-    """Stands in for xbmc.Player: `playing` is the file Kodi plays, or None."""
-
-    playing = None
-
-    def __init__(self):
-        self.stopped = 0
-        self.started = []
-
-    def isPlaying(self):
-        return self.playing is not None
-
-    def getPlayingFile(self):
-        return self.playing
-
-    def play(self, url, item):
-        self.started.append(url)
-
-    def stop(self):
-        self.stopped += 1
-
-
-class _Addon:
-    def getAddonInfo(self, key):
-        return "service.soloist"
-
-    def getSetting(self, key):
-        return ""
-
-
-def _module(name, **attributes):
-    module = types.ModuleType(name)
-    module.__dict__.update(attributes)
-    sys.modules[name] = module
-
-
-# Kodi's Python API only exists inside Kodi.
-_module(
-    "xbmc", Player=_KodiPlayer, LOGINFO=1, LOGDEBUG=0,
-    log=lambda message, level=1: None,
-    executebuiltin=lambda command, wait=False: None,
-    executeJSONRPC=lambda request: '{"result": []}',
-    getCondVisibility=lambda condition: False,
-)
-_module("xbmcgui", ListItem=_ListItem)
-_module("xbmcaddon", Addon=_Addon)
-
 import player
+
+URL = "soloist.sdp"
 
 
 def _player(playing):
@@ -111,3 +38,47 @@ def test_playback_after_a_release_is_mirrored_again():
 
     assert p.started == [URL]
     assert p.stopped == 1
+
+
+def test_rate_switch_waits_for_close_without_echoing_pause_or_takeover(monkeypatch):
+    commands = []
+    notices = []
+    monkeypatch.setattr(player.xbmc, "executebuiltin", lambda cmd, wait: notices.append(cmd))
+    p = player.Player(URL, commands.append)
+    p.on_status("playing")
+    p.playing = URL
+    p.onAVStarted()
+    p.reopen()
+    assert p.stopped == 1
+    assert p.started == [URL]
+    p.playing = None
+    p.onPlayBackStopped()
+    assert p.started == [URL, URL]
+    assert not commands
+    assert len(notices) == 1
+    p.playing = URL
+    p.onAVStarted()
+    p.onPlayBackStopped()
+    assert commands == ["pause"]
+
+
+def test_reopen_cancelled_when_another_player_takes_over():
+    p = _player(URL)
+    p.on_status("playing")
+    p.onAVStarted()
+    p.reopen()
+    p.playing = "movie.mkv"
+    p.onPlayBackStopped()
+    assert p.started == []
+
+
+def test_resume_after_a_rate_change_reopens_instead_of_resuming_old_stream():
+    p = _player(URL)
+    p.on_status("playing")
+    p.onAVStarted()
+    p.on_status("paused")
+    p.on_status("playing", format_changed=True)
+    assert p.stopped == 1
+    p.playing = None
+    p.onPlayBackStopped()
+    assert p.started == [URL]
