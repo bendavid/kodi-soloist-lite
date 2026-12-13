@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.0.0.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.0.1.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -69,9 +69,11 @@ match** in Kodi's audio settings if the receiver supports rate changes. Fixed
 **44.1 kHz** and **48 kHz** overrides are available for equipment that has
 trouble switching. There is no guarantee of bit-perfect output.
 
-- Pause, resume and stop in Kodi control Spotify. Starting another item in Kodi
-  pauses Spotify. Enable **Don't interrupt other Kodi playback** to keep Spotify
-  from taking over a busy player.
+- Stop in Kodi pauses Spotify. Kodi's pause and resume controls also work
+  when available for live streams. If Kodi cannot pause live RTP, pausing
+  in Spotify closes the stream and resuming in Spotify reopens it.
+- Starting another item in Kodi pauses Spotify. Enable **Don't interrupt other
+  Kodi playback** to keep Spotify from taking over a busy player.
 - The default device name is **Kodi** and the initial volume is **80%**.
   **Always keep volume at 100%** fixes Soloist's volume for use with a receiver.
 - Open the program add-on to check status, release the device back to Spotify,

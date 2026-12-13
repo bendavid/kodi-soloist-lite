@@ -1,3 +1,5 @@
+import json
+
 import player
 
 URL = "soloist.sdp"
@@ -72,13 +74,38 @@ def test_reopen_cancelled_when_another_player_takes_over():
     assert p.started == []
 
 
-def test_resume_after_a_rate_change_reopens_instead_of_resuming_old_stream():
+def test_resume_after_a_rate_change_reopens_instead_of_resuming_old_stream(monkeypatch):
     p = _player(URL)
+    monkeypatch.setattr(p, "_set_kodi_paused", lambda paused: True)
     p.on_status("playing")
     p.onAVStarted()
-    p.on_status("paused")
+    assert p.on_status("paused")
     p.on_status("playing", format_changed=True)
     assert p.stopped == 1
     p.playing = None
     p.onPlayBackStopped()
     assert p.started == [URL]
+
+
+def test_live_rtp_pause_rejected_closes_stream_and_resume_starts_fresh(monkeypatch):
+    def rpc(request):
+        cmd = json.loads(request)
+        if cmd["method"] == "Player.GetActivePlayers":
+            return '{"result":[{"type":"audio","playerid":0}]}'
+        assert cmd["method"] == "Player.PlayPause"
+        assert cmd["params"] == {"playerid": 0, "play": False}
+        return '{"error":{"code":-32100,"message":"Failed to execute method."}}'
+
+    monkeypatch.setattr(player.xbmc, "executeJSONRPC", rpc)
+    commands = []
+    p = player.Player(URL, commands.append)
+    p.playing = URL
+    p.on_status("playing")
+    p.onAVStarted()
+    assert not p.on_status("paused")
+    assert p.stopped == 1
+    p.playing = None
+    p.onPlayBackStopped()
+    p.on_status("playing")
+    assert p.started == [URL]
+    assert not commands

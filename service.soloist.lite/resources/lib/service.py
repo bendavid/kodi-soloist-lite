@@ -122,8 +122,8 @@ class Session:
                 self._start_time = time.monotonic()
                 self._next_check = 0
         else:
-            self._player.on_status(status)
-            if status == "idle":
+            keep_stream = self._player.on_status(status)
+            if status == "idle" or (status == "paused" and not keep_stream):
                 self._sink.stop()
         self._status = status
 

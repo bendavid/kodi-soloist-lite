@@ -31,7 +31,7 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.0.0.zip).
+Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.0.1.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
@@ -76,9 +76,13 @@ von Kodi **Beste Übereinstimmung**. Für Geräte mit Problemen beim Umschalten
 stehen **44,1 kHz** und **48 kHz** als feste Werte zur Verfügung. Eine
 bitgenaue Ausgabe ist nicht garantiert.
 
-- Pause, Fortsetzen und Stopp in Kodi steuern Spotify. Startest du in Kodi
-  einen anderen Inhalt, pausiert Spotify. Die Option **Laufende Kodi-Wiedergabe
-  nicht unterbrechen** schützt eine bereits laufende Wiedergabe.
+- Stopp in Kodi pausiert Spotify. Pause und Fortsetzen funktionieren auch
+  in Kodi, wenn der Player das für Livestreams unterstützt. Andernfalls
+  schließt das Add-on beim Pausieren in Spotify den RTP-Stream und öffnet
+  ihn beim Fortsetzen in Spotify erneut.
+- Startest du in Kodi einen anderen Inhalt, pausiert Spotify. Die Option
+  **Laufende Kodi-Wiedergabe nicht unterbrechen** schützt eine bereits
+  laufende Wiedergabe.
 - Der Gerätename ist standardmäßig **Kodi**, die Anfangslautstärke **80 %**.
   Mit **Lautstärke immer auf 100 % halten** kannst du die Lautstärke am
   Receiver regeln.

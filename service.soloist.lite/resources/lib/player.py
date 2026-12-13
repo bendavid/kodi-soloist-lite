@@ -68,14 +68,17 @@ class Player(xbmc.Player):
         ))).get("result") or []
         for active in players:
             if active.get("type") == "audio":
-                xbmc.executeJSONRPC(json.dumps({
+                reply = xbmc.executeJSONRPC(json.dumps({
                     "jsonrpc": "2.0", "id": 1, "method": "Player.PlayPause",
                     "params": {"playerid": active["playerid"], "play": not paused},
                 }))
+                return "result" in json.loads(reply)
+        return False
 
     # --- Soloist -> Kodi ------------------------------------------------
 
     def on_status(self, status, format_changed=False):
+        """Mirror Soloist. Return True when a paused player still needs the stream."""
         if self._closing.is_set():
             return
         with self._lock:
@@ -108,7 +111,14 @@ class Player(xbmc.Player):
                 pass
             elif status == "paused":
                 if self._playing_ours():
-                    self._set_kodi_paused(True)
+                    if self._set_kodi_paused(True):
+                        return True
+                    # Kodi can reject PlayPause for a live SDP stream. Close
+                    # it now and open a fresh stream when Spotify resumes.
+                    if self._playing_ours():
+                        utils.debug("Kodi cannot pause live RTP, closing the stream")
+                        self._ours = False
+                        self.stop()
             elif status == "idle" and self._playing_ours():
                 self.stop()
 
