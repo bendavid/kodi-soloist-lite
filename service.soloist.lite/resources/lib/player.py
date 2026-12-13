@@ -1,7 +1,7 @@
 """Mirror Soloist's playback in Kodi and hand Kodi's controls back to it.
 
 Soloist is the source of truth. Its WebSocket events drive the Kodi player
-(play/pause/stop of the RTP stream, now-playing info); Kodi's pause, resume
+(play/pause/stop of the live stream, now-playing info); Kodi's pause, resume
 and stop are sent back as Soloist commands. Commands are only sent when they
 change Soloist's state, so the echo of our own Kodi actions is harmless.
 """
@@ -22,6 +22,8 @@ class Player(xbmc.Player):
     def __init__(self, url, send_command):
         super().__init__()
         self._url = url
+        self._next_url = url
+        self._caf_deadline = None
         self._send = send_command
         self._lock = threading.RLock()
         self._status = "idle"
@@ -35,8 +37,6 @@ class Player(xbmc.Player):
         # Set on shutdown. Player calls block on Kodi's main thread, which is
         # itself waiting for the add-on to stop then: no more calls after it.
         self._closing = threading.Event()
-        # No "inputstream": "inputstream.ffmpeg" here: it lets ffmpeg open the
-        # SDP file itself, with a protocol whitelist that refuses its rtp://.
         self._item = xbmcgui.ListItem(path=url)
         self._tag = self._item.getMusicInfoTag()
 
@@ -77,12 +77,44 @@ class Player(xbmc.Player):
 
     # --- Soloist -> Kodi ------------------------------------------------
 
+    def set_source(self, url):
+        # Keep matching the old URL until the outgoing player has stopped.
+        with self._lock:
+            self._next_url = url
+
+    def _play(self):
+        self._url = self._next_url
+        self._item.setPath(self._url)
+        self._starting = True
+        self._caf_deadline = None
+        item = self._item
+        if self._url.startswith("unix://"):
+            # Hand the socket directly to FFmpeg. A music tag at open time
+            # selects PAPlayer, so apply metadata only once VideoPlayer starts.
+            # For SDP leave Kodi in charge of opening the RTP protocol.
+            item = xbmcgui.ListItem(path=self._url)
+            item.setProperty("inputstream", "inputstream.ffmpeg")
+            item.setContentLookup(False)
+            self._caf_deadline = time.monotonic() + 5
+        self.play(self._url, item)
+
+    def caf_failed(self):
+        """Let the service thread retry when Kodi cannot open Unix sockets."""
+        with self._lock:
+            if self._caf_deadline is None or time.monotonic() < self._caf_deadline:
+                return False
+            self._caf_deadline = None
+            self._starting = self._reopen = False
+            return self._status in _ACTIVE and not self._released and not self._playing_other()
+
     def on_status(self, status, format_changed=False):
         """Mirror Soloist. Return True when a paused player still needs the stream."""
         if self._closing.is_set():
             return
         with self._lock:
             self._status = status
+            if status not in _ACTIVE:
+                self._caf_deadline = None
             if status in _ACTIVE:
                 self._released = False
                 if self._playing_ours():
@@ -98,12 +130,12 @@ class Player(xbmc.Player):
                     self._send("pause")
                 elif not self._starting:
                     # play() returns before onAVStarted; don't start twice.
-                    self._starting = True
                     # Tell JSON-RPC clients (the PartyQueue bot) before Kodi
                     # reports the outgoing item stopped, so they park their
                     # queue instead of restarting it.
-                    xbmc.executebuiltin(f"NotifyAll({utils.ADDON_ID},soloist_takeover)", True)
-                    self.play(self._url, self._item)
+                    if not format_changed:
+                        xbmc.executebuiltin(f"NotifyAll({utils.ADDON_ID},soloist_takeover)", True)
+                    self._play()
             elif self._released:
                 # The client stops or replaces the stream itself. Checking
                 # for our stream and stopping it is not atomic: the stop could
@@ -113,10 +145,10 @@ class Player(xbmc.Player):
                 if self._playing_ours():
                     if self._set_kodi_paused(True):
                         return True
-                    # Kodi can reject PlayPause for a live SDP stream. Close
+                    # Kodi can reject PlayPause for a live stream. Close
                     # it now and open a fresh stream when Spotify resumes.
                     if self._playing_ours():
-                        utils.debug("Kodi cannot pause live RTP, closing the stream")
+                        utils.debug("Kodi cannot pause live audio, closing the stream")
                         self._ours = False
                         self.stop()
             elif status == "idle" and self._playing_ours():
@@ -138,13 +170,13 @@ class Player(xbmc.Player):
                 utils.notification(info["artist"] or info["album"], info["title"])
 
     def reopen(self):
-        """A format change requires Kodi to reread the SDP, even for the same URL."""
+        """Ask Kodi to read a fresh CAF header or SDP on a format change."""
         with self._lock:
             if self._closing.is_set() or self._released or self._status not in _ACTIVE:
                 return
             if self._playing_ours():
                 # A second play() of the same URL can reuse the old demuxer.
-                # Let Kodi finish closing the UDP socket before reopening it.
+                # Let Kodi finish closing the socket before reopening it.
                 self._reopen = True
                 self.stop()
             elif self._starting:
@@ -157,6 +189,7 @@ class Player(xbmc.Player):
         """A client gives the device back and takes care of Kodi's player."""
         with self._lock:
             self._released = True
+            self._caf_deadline = None
 
     # --- Kodi -> Soloist ------------------------------------------------
 
@@ -164,6 +197,7 @@ class Player(xbmc.Player):
         utils.debug("kodi: onAVStarted")
         with self._lock:
             self._starting = False
+            self._caf_deadline = None
             if self._playing_ours():
                 self._ours = True
                 if self._reopen:
@@ -196,19 +230,24 @@ class Player(xbmc.Player):
             if self._ours and self._status == "paused":
                 self._send("play")
 
-    def _on_ended(self):
+    def _on_ended(self, unexpected=False):
         with self._lock:
+            if self._closing.is_set():
+                return
             if self._reopen:
                 self._reopen = self._ours = self._starting = False
-                if (self._status in _ACTIVE and not self._released
-                        and not self._closing.is_set() and not self._playing_other()):
-                    self._starting = True
-                    self.play(self._url, self._item)
+                if self._status in _ACTIVE and not self._released and not self._playing_other():
+                    self._play()
                 return
-            self._starting = False
-            if self._ours and self._status in _ACTIVE:
+            # Kodi can report a failed open as a stop before onAVStarted.
+            # A stop after that callback is the user's normal stop control.
+            failed_open = self._caf_deadline is not None and not self.isPlaying()
+            lost_stream = unexpected and self._ours and self._url.startswith("unix://")
+            if (failed_open or lost_stream) and self._status in _ACTIVE and not self._released:
+                self._caf_deadline = 0
+            elif self._ours and self._status in _ACTIVE:
                 self._send("pause")
-            self._ours = False
+            self._starting = self._ours = False
 
     def onPlayBackStopped(self):
         utils.debug("kodi: onPlayBackStopped")
@@ -216,10 +255,10 @@ class Player(xbmc.Player):
 
     def onPlayBackEnded(self):
         utils.debug("kodi: onPlayBackEnded")
-        self._on_ended()
+        self._on_ended(unexpected=True)
 
     def onPlayBackError(self):
-        self._on_ended()
+        self._on_ended(unexpected=True)
 
     def shutdown(self):
         # No lock and no blocking Player call: another thread may hold the

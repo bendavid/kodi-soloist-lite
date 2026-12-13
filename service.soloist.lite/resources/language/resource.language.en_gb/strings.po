@@ -60,11 +60,19 @@ msgid "48 kHz"
 msgstr ""
 
 msgctxt "#30015"
-msgid "Use 24-bit audio when available"
+msgid "Use high precision audio"
 msgstr ""
 
 msgctxt "#30016"
-msgid "Uses parec or pacat for 24-bit PCM. Turn off to use the audio server’s 16-bit RTP sender."
+msgid "Use parec or pacat for 32-bit float CAF or 24-bit RTP. Turn off to use the audio server’s 16-bit RTP sender."
+msgstr ""
+
+msgctxt "#30017"
+msgid "Prefer 32-bit float CAF"
+msgstr ""
+
+msgctxt "#30018"
+msgid "Stream over a private Unix socket. If Kodi cannot open the stream, retry with 24-bit RTP. Turn off to use RTP directly."
 msgstr ""
 
 msgctxt "#30200"

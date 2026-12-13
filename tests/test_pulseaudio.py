@@ -3,7 +3,10 @@ import json
 import struct
 import threading
 from types import SimpleNamespace
+from unittest.mock import Mock
 
+import caf
+import capture
 import pulseaudio as pa
 import pytest
 import rtp
@@ -55,8 +58,8 @@ def pactl(monkeypatch):
     return controller
 
 
-def make_sink(tmp_path, fixed_rate=0, high_precision=False):
-    sink = pa.RtpSink(23433, tmp_path / "soloist.sdp", fixed_rate, high_precision)
+def make_sink(tmp_path, fixed_rate=0, high_precision=False, prefer_caf=True):
+    sink = pa.AudioSink(23433, tmp_path / "soloist.sdp", fixed_rate, high_precision, prefer_caf)
     sink.pid = 1337
     return sink
 
@@ -135,15 +138,71 @@ def test_wait_for_first_input_no_churn_on_missing_or_broken_query(pactl, tmp_pat
 
 
 def test_l24_and_fallback_on_failed_recorder(pactl, tmp_path, monkeypatch):
-    monkeypatch.setattr(rtp, "recorder", lambda: "/usr/bin/parec")
     sender = SimpleNamespace(thread=SimpleNamespace(is_alive=lambda: False), close=lambda: None)
     monkeypatch.setattr(rtp, "Sender", lambda *args: sender)
-    sink = make_sink(tmp_path, high_precision=True)
+    sink = make_sink(tmp_path, high_precision=True, prefer_caf=False)
     assert sink.refresh()
     path = tmp_path / "soloist.sdp"
     assert b"127 L24/44100/2" in path.read_bytes()
     assert sink.refresh()
     assert b"10 L16/44100/2" in path.read_bytes()
+
+
+def test_default_caf_rate_switch_keeps_old_socket_until_kodi_stops(pactl, tmp_path, monkeypatch):
+    first = Mock(url="unix:///tmp/first/audio.caf")
+    second = Mock(url="unix:///tmp/second/audio.caf")
+    launch = Mock(side_effect=[first, second])
+    monkeypatch.setattr(caf, "Sender", launch)
+    sink = pa.AudioSink(23433, tmp_path / "soloist.sdp")
+    assert sink.refresh()
+    launch.assert_called_once_with(pa.SINK + ".monitor", 44100)
+    assert sink.url == first.url
+    assert not sink.refresh(force=True)
+    pactl.lists["sink-inputs"] = [spotify(96000)]
+    assert sink.refresh(force=True)
+    assert launch.call_args.args == (pa.SINK + "_96000.monitor", 96000)
+    assert sink.url == second.url
+    first.close.assert_not_called()
+    sink.finish_switch()
+    first.close.assert_called_once()
+    second.close.assert_not_called()
+    assert not (tmp_path / "soloist.sdp").exists()
+    assert all(args[1] == "module-null-sink" for args in pactl.loaded)
+    sink.close()
+    second.close.assert_called_once()
+
+
+@pytest.mark.parametrize("failure", ["bind", "kodi", "capture"])
+def test_caf_failure_switches_to_l24_and_stays_there(pactl, tmp_path, monkeypatch, failure):
+    sender = Mock(url="unix:///tmp/test/audio.caf")
+    sender.thread.is_alive.return_value = failure != "capture"
+    launch = Mock(return_value=sender, side_effect=OSError if failure == "bind" else None)
+    fallback = Mock()
+    monkeypatch.setattr(caf, "Sender", launch)
+    monkeypatch.setattr(rtp, "Sender", fallback)
+    sink = make_sink(tmp_path, high_precision=True)
+    assert sink.refresh()
+    if failure != "bind":
+        assert sink.refresh(caf_failed=failure == "kodi")
+        sink.finish_switch()
+        sender.close.assert_called_once()
+    assert sink.url == str(tmp_path / "soloist.sdp")
+    assert b"127 L24/44100/2" in (tmp_path / "soloist.sdp").read_bytes()
+    assert not sink.refresh(caf_failed=True)
+    sink.stop()
+    assert sink.refresh()
+    launch.assert_called_once()
+    assert fallback.call_count == 2
+    sink.close()
+
+
+def test_no_recorder_uses_module_directly(pactl, tmp_path, monkeypatch):
+    monkeypatch.setattr(capture.shutil, "which", lambda name: None)
+    sink = make_sink(tmp_path, high_precision=True)
+    assert sink.refresh()
+    assert b"10 L16/44100/2" in (tmp_path / "soloist.sdp").read_bytes()
+    assert pactl.loaded[-1][1] == "module-rtp-send"
+    sink.close()
 
 
 def test_l24_packet_bytes_sequence_and_timestamps_across_wrap(monkeypatch):

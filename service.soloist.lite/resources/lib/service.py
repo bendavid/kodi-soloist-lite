@@ -61,8 +61,10 @@ class Session:
         rate = int(utils.get_setting("sample_rate"))
         if rate not in (0, 44100, 48000):
             raise ValueError(f"Invalid rate override: {rate}")
-        self._sink = pulseaudio.RtpSink(
-            _port("rtp_port"), profile / "soloist.sdp", rate, utils.get_bool("high_precision"),
+        self._sink = pulseaudio.AudioSink(
+            _port("rtp_port"), profile / "soloist.sdp", rate,
+            high_precision=utils.get_bool("high_precision"),
+            prefer_caf=utils.get_bool("prefer_caf"),
         )
         try:
             self._player = player.Player(self._sink.url, self.send)
@@ -142,13 +144,20 @@ class Session:
             if force:
                 self._next_check = now + _ROUTING_CHECK_SECONDS
             previous = self._sink.rate
-            changed = self._sink.refresh(force=force, wait_for_input=now - self._start_time < 0.5)
+            retry = self._player.caf_failed()
+            changed = self._sink.refresh(
+                force=force, wait_for_input=now - self._start_time < 0.5, caf_failed=retry,
+            )
+            if changed:
+                self._player.set_source(self._sink.url)
             format_changed = changed and previous is not None
-            if self._sink.rate and self._start_time:
+            if self._sink.rate and (self._start_time or retry):
                 self._player.on_status(self._status, format_changed=format_changed)
                 self._start_time = 0
             elif format_changed:
                 self._player.reopen()
+            if changed:
+                self._sink.finish_switch()
         return self._client.process.poll()
 
     def _dispatch(self, message):

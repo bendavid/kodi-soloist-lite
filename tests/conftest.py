@@ -13,7 +13,18 @@ class _Tag:
 
 class _ListItem:
     def __init__(self, path=""):
-        pass
+        self.path = path
+        self.properties = {}
+        self.lookup = True
+
+    def setPath(self, path):
+        self.path = path
+
+    def setProperty(self, key, value):
+        self.properties[key] = value
+
+    def setContentLookup(self, enabled):
+        self.lookup = enabled
 
     def setProperties(self, properties):
         pass

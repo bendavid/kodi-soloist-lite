@@ -1,8 +1,11 @@
 import json
+from unittest.mock import Mock
 
 import player
+import pytest
 
 URL = "soloist.sdp"
+CAF = "unix:///tmp/soloist-example/audio.caf"
 
 
 def _player(playing):
@@ -109,3 +112,79 @@ def test_live_rtp_pause_rejected_closes_stream_and_resume_starts_fresh(monkeypat
     p.on_status("playing")
     assert p.started == [URL]
     assert not commands
+
+
+def test_caf_opens_untagged_with_ffmpeg_then_updates_metadata_and_switches_socket():
+    commands = []
+    p = player.Player(URL, commands.append)
+    p.play = Mock()
+    p.updateInfoTag = Mock()
+    p.set_source(CAF)
+    p.on_status("playing")
+    url, opening = p.play.call_args.args
+    assert url == opening.path == CAF
+    assert opening.properties == {"inputstream": "inputstream.ffmpeg"}
+    assert not opening.lookup
+    assert opening is not p._item
+    p.playing = CAF
+    p.onAVStarted()
+    p.updateInfoTag.assert_called_once_with(p._item)
+    assert p._item.path == CAF
+    second = CAF.replace("example", "second")
+    p.set_source(second)
+    p.reopen()
+    assert p.stopped == 1
+    p.playing = None
+    p.onPlayBackStopped()
+    assert p.play.call_args.args[0] == second
+    assert p.play.call_args.args[1] is not opening
+    assert p._item.path == second
+    p.playing = second
+    p.onAVStarted()
+    p.playing = None
+    p.onPlayBackStopped()
+    assert not p.caf_failed()
+    assert commands == ["pause"]
+
+
+@pytest.mark.parametrize("callback", ["onPlayBackStopped", "onPlayBackError", "onPlayBackEnded"])
+def test_failed_caf_open_retries_once_without_forcing_ffmpeg_on_sdp(callback, monkeypatch):
+    notices = Mock()
+    monkeypatch.setattr(player.xbmc, "executebuiltin", notices)
+    commands = []
+    p = player.Player(CAF, commands.append)
+    p.play = Mock()
+    p.on_status("playing")
+    getattr(p, callback)()
+    assert p.caf_failed()
+    assert not p.caf_failed()
+    p.set_source(URL)
+    p.on_status("playing", format_changed=True)
+    assert p.play.call_args.args == (URL, p._item)
+    assert "inputstream" not in p._item.properties
+    p.onPlayBackError()
+    assert not p.caf_failed()
+    notices.assert_called_once()
+    assert not commands
+
+
+@pytest.mark.parametrize("cancel", [None, "idle", "paused", "release", "other", "started"])
+def test_caf_open_timeout_only_when_still_wanted(cancel, monkeypatch):
+    now = 10
+    monkeypatch.setattr(player.time, "monotonic", lambda: now)
+    p = player.Player(CAF, lambda command: None)
+    p.on_status("playing")
+    assert not p.caf_failed()
+    if cancel == "release":
+        p.on_release()
+    elif cancel == "other":
+        p.playing = "movie.mkv"
+    elif cancel == "started":
+        p.playing = CAF
+        p.onAVStarted()
+    elif cancel:
+        p.on_status(cancel)
+        p.onPlayBackStopped()
+    now += 6
+    assert p.caf_failed() == (cancel is None)
+    assert not p.caf_failed()

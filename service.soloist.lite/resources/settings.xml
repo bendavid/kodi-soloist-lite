@@ -56,6 +56,16 @@
 					<default>true</default>
 					<control type="toggle"/>
 				</setting>
+				<setting id="prefer_caf" type="boolean" label="30017" help="30018" parent="high_precision">
+					<level>2</level>
+					<default>true</default>
+					<dependencies>
+						<dependency type="visible">
+							<condition operator="is" setting="high_precision">true</condition>
+						</dependency>
+					</dependencies>
+					<control type="toggle"/>
+				</setting>
 				<setting id="cache_mb" type="integer" label="30003" help="">
 					<level>2</level>
 					<default>500</default>

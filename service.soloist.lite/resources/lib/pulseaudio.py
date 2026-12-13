@@ -1,4 +1,4 @@
-"""Route Soloist through PulseAudio or pipewire-pulse, then loopback RTP to Kodi."""
+"""Route Soloist through PulseAudio or pipewire-pulse to Kodi."""
 
 import json
 import os
@@ -8,6 +8,8 @@ import subprocess
 import threading
 from pathlib import Path
 
+import caf
+import capture
 import rtp
 import utils
 import xbmc
@@ -94,7 +96,7 @@ class _Subscription:
                     self.dirty.set()
 
     def close(self):
-        rtp.stop_process(self.process, self.thread)
+        capture.stop_process(self.process, self.thread)
 
 
 class _SapSink:
@@ -150,11 +152,12 @@ def sdp(address, port, rate, bits, payload):
     )
 
 
-class RtpSink:
+class AudioSink:
     """Keep the named input alive across changes so audio never escapes to HDMI."""
 
-    def __init__(self, port, sdp_path, fixed_rate=0, high_precision=True):
-        self.url = str(sdp_path)
+    def __init__(self, port, sdp_path, fixed_rate=0, high_precision=True, prefer_caf=True):
+        self._sdp_path = Path(sdp_path)
+        self.url = str(self._sdp_path)
         self.endpoint = ("127.0.0.1", port)
         self.fixed_rate = fixed_rate
         self.preferred = fixed_rate or 44100
@@ -162,7 +165,9 @@ class RtpSink:
         self.pid = None
         self._sinks = {}
         self._sender = self._module = self._sap = None
-        self._high_precision = high_precision and bool(rtp.recorder())
+        self._high_precision = high_precision
+        self._use_caf = high_precision and prefer_caf
+        self._retired = None
         self._reported = None
         info = json.loads(_pactl("-f", "json", "info", quiet=True) or "{}")
         if not info.get("server_name"):
@@ -197,11 +202,28 @@ class RtpSink:
 
     def _start(self, name, rate):
         monitor = f"{name}.monitor"
+        if self._use_caf:
+            try:
+                self._sender = caf.Sender(monitor, rate)
+            except OSError as e:
+                utils.log(f"Cannot start CAF ({e}), trying RTP", xbmc.LOGWARNING)
+                self._use_caf = False
+            else:
+                self.url = self._sender.url
+                self.rate = rate
+                utils.log(f"Kodi input: float32, stereo, {rate} Hz, CAF over Unix socket")
+                return
+
+        self.url = str(self._sdp_path)
         address, port = self.endpoint
         bits, payload = 24, 127
         if self._high_precision:
-            self._sender = rtp.Sender(monitor, rate, self.endpoint)
-        else:
+            try:
+                self._sender = rtp.Sender(monitor, rate, self.endpoint)
+            except OSError as e:
+                utils.log(f"Cannot start L24 ({e}), trying 16-bit RTP", xbmc.LOGWARNING)
+                self._high_precision = False
+        if not self._high_precision:
             bits = 16
             # PipeWire's RTP module binds the SAP port itself.
             if not self.pipewire:
@@ -215,10 +237,9 @@ class RtpSink:
             )
             if not self._module:
                 raise RuntimeError("Cannot start RTP sender. Install parec or module-rtp-send")
-        path = Path(self.url)
-        tmp = path.with_suffix(".tmp")
+        tmp = self._sdp_path.with_suffix(".tmp")
         tmp.write_bytes(sdp(address, port, rate, bits, payload).encode("ascii"))
-        tmp.replace(path)
+        tmp.replace(self._sdp_path)
         self.rate = rate
         utils.log(f"Kodi input: L{bits}, stereo, {rate} Hz, RTP payload {payload}")
 
@@ -234,13 +255,12 @@ class RtpSink:
             if ours and source != name + ".monitor":
                 _pactl("move-source-output", str(output["index"]), name + ".monitor")
 
-    def refresh(self, force=False, wait_for_input=False):
+    def refresh(self, force=False, wait_for_input=False, caf_failed=False):
         """Return True when Kodi must open a new description, including the first one."""
-        if self._sender and not self._sender.thread.is_alive():
-            utils.log("24-bit capture stopped, falling back to 16-bit RTP", xbmc.LOGWARNING)
-            self.stop()
-            self._high_precision = False
-        if not (force or self._watch.dirty.is_set() or self.rate is None):
+        failed = (caf_failed and self._use_caf) or (
+            self._sender is not None and not self._sender.thread.is_alive()
+        )
+        if not (failed or force or self._watch.dirty.is_set() or self.rate is None):
             return False
         self._watch.dirty.clear()
         streams = [s for s in _pactl_list("sink-inputs") if _ours(s, self.pid)]
@@ -259,14 +279,31 @@ class RtpSink:
             for stream in streams:
                 if sinks.get(stream["sink"], stream["sink"]) != name:
                     _pactl("move-sink-input", str(stream["index"]), name)
-        if self.rate == rate:
+        if self.rate == rate and not failed:
             self._ensure_monitor(name)
             return False
-        self.stop()
+        if self._use_caf:
+            # A closed socket signals EOF. Keep the old stream alive until Kodi
+            # has been asked to stop it, or its end callback can pause Soloist.
+            self._retired, self._sender = self._sender, None
+            if failed:
+                utils.log("CAF playback failed, trying RTP", xbmc.LOGWARNING)
+                self._use_caf = False
+        else:
+            self.stop()
+            if failed:
+                utils.log("L24 capture stopped, trying 16-bit RTP", xbmc.LOGWARNING)
+                self._high_precision = False
         self._start(name, rate)
         return True
 
+    def finish_switch(self):
+        if self._retired:
+            self._retired.close()
+            self._retired = None
+
     def stop(self):
+        self.finish_switch()
         if self._sender:
             self._sender.close()
             self._sender = None

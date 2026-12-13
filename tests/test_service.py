@@ -58,6 +58,7 @@ def test_only_local_playback_opens_audio_and_rate_changes_reopen_once():
     s._events = queue.SimpleQueue()
     s._device = device.Device()
     s._player = Mock()
+    s._player.caf_failed.return_value = False
     s._sink = Mock()
     s._sink.rate = None
     s._status = "idle"
@@ -95,6 +96,28 @@ def test_only_local_playback_opens_audio_and_rate_changes_reopen_once():
     s.tick()
     s._player.on_status.assert_called_with("idle")
     assert s._sink.stop.call_count == 2
+
+
+def test_caf_failure_restarts_kodi_from_the_new_url_on_the_service_thread():
+    s = service.Session.__new__(service.Session)
+    s._events = queue.SimpleQueue()
+    s._status = "playing"
+    s._start_time = s._next_check = 0
+    s._client = Mock()
+    s._sink = Mock(rate=48000, url="soloist.sdp")
+    s._sink.refresh.side_effect = [True, False]
+    commands = []
+    s._player = service.player.Player("unix:///tmp/soloist-example/audio.caf", commands.append)
+    s._player.on_status("playing")
+    s._player.onPlayBackStopped()
+    assert len(s._player.started) == 1
+    s.tick()
+    assert s._sink.refresh.call_args.kwargs["caf_failed"]
+    s._sink.finish_switch.assert_called_once()
+    s.tick()
+    assert not s._sink.refresh.call_args.kwargs["caf_failed"]
+    assert s._player.started == ["unix:///tmp/soloist-example/audio.caf", "soloist.sdp"]
+    assert not commands
 
 
 @pytest.mark.parametrize("expiration", ["process", "setup"])

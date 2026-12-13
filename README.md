@@ -17,7 +17,7 @@ Kodi runs as root**, with access to the same files and devices.
 ## Installation
 
 1. Check the [requirements](#requirements) below. If you used the original
-   Soloist add-on, disable it first. Both use the same ports by default.
+   Soloist add-on, disable it first. Both use the same control port by default.
 2. Create a private key in the [Soloist dashboard](https://developer.spotify.com/dashboard/soloist)
    using a Spotify Premium account. See [Spotify's setup guide](https://developer.spotify.com/personal/documentation/soloist/tutorials/getting-started).
 3. Download the [Soloist Lite Repository ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/repository.soloist.lite/repository.soloist.lite-1.0.0.zip).
@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.0.1.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.1.0.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -42,8 +42,9 @@ Choose **Retry startup** in the program add-on after fixing a dependency.
   requirements can change with upstream builds.
 - A running PulseAudio server or PipeWire with `pipewire-pulse`, accessible
   from Kodi. The add-on uses `pactl` with JSON output and `module-null-sink`.
-  Install `parec` or `pacat` for 24-bit audio. The 16-bit path requires
-  `module-rtp-send`. On many distributions the CLI tools come in `pulseaudio-utils`.
+  Install `parec` or `pacat` for 32-bit float or 24-bit audio. Many distributions
+  package these tools in `pulseaudio-utils`. The 16-bit fallback requires
+  `module-rtp-send`.
 - A working `libatomic.so.1` if required by Soloist. The Linux loader checks
   the host first. If necessary Kodi offers to install [tools.libatomic](tools.libatomic/README.md).
   Only Soloist receives the extra library directory. The helper leaves system
@@ -55,14 +56,22 @@ Choose **Retry startup** in the program add-on after fixing a dependency.
 The add-on watches audio stream events and reads the client's sample format via
 `pactl`. It never infers the rate from Soloist's diagnostic messages. If Soloist
 already resampled a track, the original rate is unavailable here. When a rate
-changes, Kodi reopens the local RTP stream with a new SDP description. This
-can cause a brief gap.
+changes, Kodi reopens the stream at the new rate. This can cause a brief gap.
 
-The private stereo sinks use **32-bit floating point**. By default, the add-on
-captures the monitor as 24-bit integer PCM and sends standard **RTP L24** to
-Kodi on loopback. If the recorder is unavailable or exits, it falls back to
-16-bit RTP. To select this path manually, turn off **Use 24-bit audio when
-available** under Advanced.
+By default, Soloist Lite captures **32-bit floating-point stereo** from the
+private sink and sends it to Kodi in Core Audio Format (CAF). Kodi's built-in
+FFmpeg input reads a private Unix socket in a temporary directory under
+`/tmp`. This preserves the monitor's float samples without an integer conversion
+or a network port for audio. The service removes the socket when the stream closes.
+
+If Kodi cannot open the socket or play CAF, the service retries with **24-bit
+RTP** on localhost for the rest of the session. If the recorder is unavailable
+or both capture attempts fail, the audio server sends **16-bit RTP** instead.
+You can also choose either compatibility mode under **Advanced**.
+
+- Turn off **Prefer 32-bit float CAF** to use 24-bit RTP directly.
+- Turn off **Use high precision audio** to use 16-bit RTP. An existing
+  preference for 16-bit audio is preserved on upgrade.
 
 The sound server, Kodi and the output device can still resample. Try **Best
 match** in Kodi's audio settings if the receiver supports rate changes. Fixed
@@ -70,7 +79,7 @@ match** in Kodi's audio settings if the receiver supports rate changes. Fixed
 trouble switching. There is no guarantee of bit-perfect output.
 
 - Stop in Kodi pauses Spotify. Kodi's pause and resume controls also work
-  when available for live streams. If Kodi cannot pause live RTP, pausing
+  when available for live streams. If Kodi cannot pause the stream, pausing
   in Spotify closes the stream and resuming in Spotify reopens it.
 - Starting another item in Kodi pauses Spotify. Enable **Don't interrupt other
   Kodi playback** to keep Spotify from taking over a busy player.
@@ -94,9 +103,11 @@ limit defaults to 500 MB. If startup fails, look for `service.soloist.lite:` in
 `kodi.log`. Check `pactl -f json info` as Kodi's user. During playback compare
 `Soloist input` and `Kodi input` in the log to check the rate and sample format.
 
-The control WebSocket (24879) and audio RTP (23433) use localhost. For
+The control WebSocket (24879) and optional RTP transport (23433) use localhost.
+The RTP port is unused during CAF playback. For
 [PartyQueue](https://github.com/willheisenberg/KodiMediaBot) integrations,
-keep the RTP port and update any sender filter to `service.soloist.lite`.
+update any sender filter to `service.soloist.lite`. If a client identifies
+playback by `soloist.sdp` or the RTP port, turn off **Prefer 32-bit float CAF**.
 The add-on sends `Other.soloist_takeover` before starting Kodi playback and
 accepts a `soloist_release` message via `JSONRPC.NotifyAll`. The client then
 stops or replaces Kodi's stream. The current Spotify username remains available

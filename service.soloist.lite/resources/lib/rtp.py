@@ -1,20 +1,16 @@
 """Stream packed stereo PCM from the null sink's monitor as RFC 3190 L24."""
 
 import os
-import shutil
 import socket
 import struct
-import subprocess
 import threading
+
+import capture
 
 # 200 stereo frames per packet leaves room for the RTP/UDP/IP headers.
 FRAMES = 200
 PACKET_BYTES = FRAMES * 2 * 3
 HEADER = struct.Struct("!BBHII")
-
-
-def recorder():
-    return shutil.which("parec") or shutil.which("pacat")
 
 
 def stream(source, send):
@@ -31,12 +27,7 @@ def stream(source, send):
 class Sender:
     def __init__(self, monitor, rate, endpoint):
         self.endpoint = endpoint
-        self.process = subprocess.Popen(
-            [recorder(), "--record", "--raw", "--format=s24be", "--channels=2",
-             f"--rate={rate}", f"--device={monitor}", "--latency-msec=40",
-             "--process-time-msec=10", "--client-name=Soloist Lite"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        )
+        self.process = capture.record(monitor, rate, "s24be")
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -45,15 +36,4 @@ class Sender:
             stream(source, lambda packet: sock.sendto(packet, self.endpoint))
 
     def close(self):
-        stop_process(self.process, self.thread)
-
-
-def stop_process(process, reader):
-    if process.poll() is None:
-        process.terminate()
-        try:
-            process.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-    reader.join(timeout=2)
+        capture.stop_process(self.process, self.thread)

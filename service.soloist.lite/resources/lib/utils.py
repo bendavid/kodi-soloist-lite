@@ -22,6 +22,7 @@ _DEFAULTS = {
     "rtp_port": "23433",
     "sample_rate": "0",
     "high_precision": "true",
+    "prefer_caf": "true",
 }
 
 
