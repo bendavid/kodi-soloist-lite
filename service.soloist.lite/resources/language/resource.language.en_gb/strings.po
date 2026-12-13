@@ -107,6 +107,10 @@ msgctxt "#30026"
 msgid "Let Soloist balance loudness between songs. This also applies at 100% volume and with lossless audio."
 msgstr ""
 
+msgctxt "#30027"
+msgid "Choose the volume when Soloist starts. Automatic lets Soloist choose the level, which may differ from the last volume used."
+msgstr ""
+
 msgctxt "#30200"
 msgid "Downloading Soloist from Spotify…"
 msgstr ""

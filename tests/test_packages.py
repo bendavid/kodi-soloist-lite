@@ -45,6 +45,18 @@ def test_repository_and_packages_match_source():
     assert repo_dir.findtext("datadir") == base
 
 
+def test_initial_volume_offers_automatic_and_all_existing_percentages():
+    settings = ET.parse(ROOT / SERVICE / "resources/settings.xml")
+    volume = settings.find(".//setting[@id='initial_volume']")
+    assert volume.findtext("default") == "100"
+    assert volume.get("parent") == "pin_volume"
+    minimum = volume.find("constraints/minimum")
+    assert minimum.get("label") == "30008"  # Automatic
+    step = int(volume.findtext("constraints/step"))
+    maximum = int(volume.findtext("constraints/maximum"))
+    assert list(range(int(minimum.text), maximum + 1, step)) == [-5, *range(0, 101, 5)]
+
+
 def test_optional_libraries_match_verified_debian_binaries():
     for arch, expected in {
         "x86_64": "107ab9f7661a1c47cddfb5cd1def99ec537a50a9a537fbe38cdde1b34b8ba280",

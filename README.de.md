@@ -32,7 +32,7 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.2.0.zip).
+Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.2.1.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
@@ -70,11 +70,16 @@ die Lautstärke verschiedener Titel auch bei 100 % und bei verlustfreier
 Wiedergabe an. Deaktiviere die Option, um die ursprünglichen
 Lautstärkeunterschiede zu erhalten.
 
-Die **Anfangslautstärke** beträgt standardmäßig **100 %**. Beim Update von
-1.1.0 steigt der Standardwert von 80 % auf 100 %. Ein selbst gewählter Wert
-bleibt erhalten. Die Spotify-App kann die Lautstärke weiterhin regeln, solange
-**Lautstärke immer auf 100 % halten** deaktiviert ist. Beide Einstellungen
-sind von der Normalisierung und der Kodi-Lautstärke unabhängig.
+Die **Anfangslautstärke** beträgt standardmäßig **100 %**. Bei **Automatisch**
+startet das Add-on Soloist ohne `--initial-volume`. Soloist wählt dann selbst
+den Pegel. Dieser kann von der zuletzt verwendeten Lautstärke abweichen.
+Wähle **0 %**, um stumm zu starten.
+
+**Lautstärke immer auf 100 % halten** hat Vorrang vor der Anfangslautstärke
+und setzt Änderungen aus der Spotify-App zurück. Beide Einstellungen sind von
+der Normalisierung und der Kodi-Lautstärke unabhängig. Beim Update von 1.1.0
+steigt der Standardwert von 80 % auf 100 %. Selbst gewählte Werte bleiben
+erhalten.
 
 Soloist Lite setzt Qualität und Normalisierung vor jedem Start des Clients
 auch für bestehende Konten. Diese Soloist-Einstellungen sind undokumentiert

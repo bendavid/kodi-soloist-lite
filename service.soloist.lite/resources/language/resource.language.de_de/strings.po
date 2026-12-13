@@ -107,6 +107,10 @@ msgctxt "#30026"
 msgid "Let Soloist balance loudness between songs. This also applies at 100% volume and with lossless audio."
 msgstr "Soloist gleicht die Lautstärke verschiedener Titel an. Dies gilt auch bei 100 % Lautstärke und bei verlustfreier Wiedergabe."
 
+msgctxt "#30027"
+msgid "Choose the volume when Soloist starts. Automatic lets Soloist choose the level, which may differ from the last volume used."
+msgstr "Wähle die Lautstärke beim Start von Soloist. Bei „Automatisch“ bestimmt Soloist den Pegel. Dieser kann von der zuletzt verwendeten Lautstärke abweichen."
+
 msgctxt "#30200"
 msgid "Downloading Soloist from Spotify…"
 msgstr "Soloist wird von Spotify heruntergeladen …"

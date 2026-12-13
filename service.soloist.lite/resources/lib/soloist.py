@@ -8,6 +8,8 @@ import utils
 import xbmc
 
 EXIT_EXPIRED = 10
+# The labelled minimum in settings.xml is one step below the 0% mute option.
+_AUTOMATIC_VOLUME = "-5"
 
 
 def setup_key(runtime, key):
@@ -32,11 +34,13 @@ class Soloist:
         args = [
             "./soloist", "--device-name", utils.get_setting("device_name"),
             "--data-dir", "./state", "--cache-dir", "./cache",
-            "--cache-size", utils.get_setting("cache_mb"), "--initial-volume", volume,
+            "--cache-size", utils.get_setting("cache_mb"),
             "--ws", f"127.0.0.1:{ws_port}",
             # Active only on native PipeWire. libpulse uses PULSE_SINK below.
             "--audio-device", sink,
         ]
+        if volume != _AUTOMATIC_VOLUME:
+            args.extend(["--initial-volume", volume])
         self.process = subprocess.Popen(
             args, cwd=runtime.directory, env={**runtime.env, "PULSE_SINK": sink},
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

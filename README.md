@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.2.0.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.2.1.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -64,10 +64,14 @@ The PCM format shown in Kodi cannot confirm the source quality.
 songs even at 100% volume and during lossless playback. Turn it off to keep
 the original loudness differences.
 
-**Initial volume** defaults to **100%**. Upgrading from 1.1.0 raises the old
-default from 80% to 100% and preserves any explicitly selected level. The
-Spotify app can still adjust volume unless you enable **Always keep volume at
-100%**. Both settings are independent of normalisation and Kodi's volume.
+**Initial volume** defaults to **100%**. Choose **Automatic** to let Soloist
+pick the starting level. The add-on then omits `--initial-volume`. The previous
+volume may not be restored. **0%** requests a muted start.
+
+**Always keep volume at 100%** overrides Initial volume and resets changes
+from the Spotify app. Both settings are independent of normalisation and
+Kodi's volume. Upgrading from 1.1.0 raises the old default from 80% to 100%
+and preserves explicitly selected levels.
 
 Soloist Lite applies the quality and normalisation settings before each client
 start, including for existing accounts. These use undocumented Soloist

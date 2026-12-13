@@ -45,11 +45,11 @@
 					<default>false</default>
 					<control type="toggle"/>
 				</setting>
-				<setting id="initial_volume" type="integer" label="30002" help="" parent="pin_volume">
+				<setting id="initial_volume" type="integer" label="30002" help="30027" parent="pin_volume">
 					<level>0</level>
 					<default>100</default>
 					<constraints>
-						<minimum>0</minimum>
+						<minimum label="30008">-5</minimum>
 						<step>5</step>
 						<maximum>100</maximum>
 					</constraints>
@@ -58,7 +58,9 @@
 							<condition operator="is" setting="pin_volume">false</condition>
 						</dependency>
 					</dependencies>
-					<control type="slider" format="percentage"/>
+					<control type="spinner" format="string">
+						<formatlabel>14047</formatlabel>
+					</control>
 				</setting>
 				<setting id="dnd_kodi" type="boolean" label="30004" help="">
 					<level>0</level>

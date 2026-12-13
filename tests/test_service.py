@@ -45,18 +45,28 @@ def test_key_only_on_stdin_and_audio_target_in_both_backends(monkeypatch, tmp_pa
     assert logs == ["soloist: error [redacted]"]
 
 
-@pytest.mark.parametrize(("pin", "volume"), [("false", "65"), ("true", "100")])
+@pytest.mark.parametrize(("pin", "initial", "volume"), [
+    ("false", "-5", None),
+    ("false", "0", "0"),
+    ("false", "65", "65"),
+    ("true", "-5", "100"),
+    ("true", "65", "100"),
+])
 def test_audio_preferences_applied_before_launch_independently_of_volume(
-    tmp_path, monkeypatch, pin, volume,
+    tmp_path, monkeypatch, pin, initial, volume,
 ):
     settings = {
-        "pin_volume": pin, "initial_volume": "65",
+        "pin_volume": pin, "initial_volume": initial,
         "streaming_quality": "very_high", "normalize_volume": "false",
     }
     monkeypatch.setattr(utils.xbmcaddon.Addon, "getSetting", lambda self, k: settings.get(k, ""))
 
     def launch(args, **kwargs):
-        assert args[args.index("--initial-volume") + 1] == volume
+        assert "-5" not in args
+        if volume is None:
+            assert "--initial-volume" not in args
+        else:
+            assert args[args.index("--initial-volume") + 1] == volume
         prefs = (kwargs["cwd"] / "state/settings/prefs").read_text().splitlines()
         assert "audio.play_bitrate_enumeration=4" in prefs
         assert "audio.normalize_v2=false" in prefs
