@@ -33,12 +33,60 @@ def test_key_only_on_stdin_and_audio_target_in_both_backends(monkeypatch, tmp_pa
     child.kill.assert_called_once()
     args = launch.call_args.args[0]
     assert args[0] == "./soloist"
+    assert args[args.index("--initial-volume")+1] == "100"
+    prefs = (tmp_path / "state/settings/prefs").read_text().splitlines()
+    assert "audio.play_bitrate_enumeration=5" in prefs
+    assert "audio.normalize_v2=true" in prefs
     assert args[args.index("--audio-device")+1] == "private_audio"
     assert args[args.index("--ws")+1] == "127.0.0.1:54321"
     assert launch.call_args.kwargs["env"] == {**host.env, "PULSE_SINK": "private_audio"}
     assert "user" not in launch.call_args.kwargs
     assert secret not in str(launch.call_args)
     assert logs == ["soloist: error [redacted]"]
+
+
+@pytest.mark.parametrize(("pin", "volume"), [("false", "65"), ("true", "100")])
+def test_audio_preferences_applied_before_launch_independently_of_volume(
+    tmp_path, monkeypatch, pin, volume,
+):
+    settings = {
+        "pin_volume": pin, "initial_volume": "65",
+        "streaming_quality": "very_high", "normalize_volume": "false",
+    }
+    monkeypatch.setattr(utils.xbmcaddon.Addon, "getSetting", lambda self, k: settings.get(k, ""))
+
+    def launch(args, **kwargs):
+        assert args[args.index("--initial-volume") + 1] == volume
+        prefs = (kwargs["cwd"] / "state/settings/prefs").read_text().splitlines()
+        assert "audio.play_bitrate_enumeration=4" in prefs
+        assert "audio.normalize_v2=false" in prefs
+        return Mock(stdout=io.StringIO(), poll=Mock(return_value=0))
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    host = SimpleNamespace(directory=tmp_path, env={})
+    soloist.Soloist(host, "dummy", "private_audio", 54321).stop()
+
+
+@pytest.mark.parametrize(("saved", "migrate"), [
+    ('<setting id="initial_volume" default="true">80</setting>', True),
+    ('<setting id="initial_volume">80</setting>', False),
+    ('<setting id="initial_volume" default="false">80</setting>', False),
+    ('<setting id="initial_volume">65</setting>', False),
+    ('<setting id="different" default="true">80</setting>', False),
+    ("<invalid>", False),
+    (None, False),
+])
+def test_only_migrate_kodi_marked_old_volume_default(tmp_path, monkeypatch, saved, migrate):
+    addon = Mock()
+    monkeypatch.setattr(utils, "_ADDON", addon)
+    monkeypatch.setattr(utils, "get_setting", lambda key: "80")
+    if saved:
+        (tmp_path / "settings.xml").write_text(f'<settings version="2">{saved}</settings>')
+    utils.migrate_initial_volume(tmp_path)
+    if migrate:
+        addon.setSetting.assert_called_once_with("initial_volume", "100")
+    else:
+        addon.setSetting.assert_not_called()
 
 
 def test_offer_optional_helper_only_when_absent(monkeypatch):

@@ -3,7 +3,9 @@ import subprocess
 import threading
 
 import account
+import preferences
 import utils
+import xbmc
 
 EXIT_EXPIRED = 10
 
@@ -21,6 +23,11 @@ def setup_key(runtime, key):
 class Soloist:
     def __init__(self, runtime, key, sink, ws_port):
         self._key = key
+        if not preferences.apply(
+            runtime.directory / "state", utils.get_setting("streaming_quality"),
+            utils.get_bool("normalize_volume"),
+        ):
+            utils.log("Could not apply all Soloist audio preferences", xbmc.LOGWARNING)
         volume = "100" if utils.get_bool("pin_volume") else utils.get_setting("initial_volume")
         args = [
             "./soloist", "--device-name", utils.get_setting("device_name"),

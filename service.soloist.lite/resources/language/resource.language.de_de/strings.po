@@ -75,6 +75,38 @@ msgctxt "#30018"
 msgid "Stream over a private Unix socket. If Kodi cannot open the stream, retry with 24-bit RTP. Turn off to use RTP directly."
 msgstr "Überträgt Audio über einen privaten Unix-Socket. Kann Kodi den Stream nicht öffnen, wird 24-Bit-RTP versucht. Ausschalten, um direkt RTP zu verwenden."
 
+msgctxt "#30019"
+msgid "Preferred streaming quality"
+msgstr "Bevorzugte Streaming-Qualität"
+
+msgctxt "#30020"
+msgid "Request this quality when Soloist starts. Lossless requires Premium. The available quality depends on the track, account and connection."
+msgstr "Fordert beim Start von Soloist diese Qualität an. Verlustfreies Streaming erfordert Premium. Die verfügbare Qualität hängt von Titel, Konto und Verbindung ab."
+
+msgctxt "#30021"
+msgid "Lossless"
+msgstr "Verlustfrei"
+
+msgctxt "#30022"
+msgid "Very high"
+msgstr "Sehr hoch"
+
+msgctxt "#30023"
+msgid "High"
+msgstr "Hoch"
+
+msgctxt "#30024"
+msgid "Normal"
+msgstr "Normal"
+
+msgctxt "#30025"
+msgid "Volume normalisation"
+msgstr "Lautstärke normalisieren"
+
+msgctxt "#30026"
+msgid "Let Soloist balance loudness between songs. This also applies at 100% volume and with lossless audio."
+msgstr "Soloist gleicht die Lautstärke verschiedener Titel an. Dies gilt auch bei 100 % Lautstärke und bei verlustfreier Wiedergabe."
+
 msgctxt "#30200"
 msgid "Downloading Soloist from Spotify…"
 msgstr "Soloist wird von Spotify heruntergeladen …"

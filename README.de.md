@@ -32,7 +32,7 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.1.0.zip).
+Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.2.0.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
@@ -55,6 +55,32 @@ Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
   bleiben unverändert. Das Add-on liefert keine neuere glibc mit.
 
 ## Audio und Wiedergabe
+
+### Spotify-Einstellungen
+
+Unter **Allgemein** ist die **Bevorzugte Streaming-Qualität** standardmäßig
+auf **Verlustfrei** eingestellt. [Mit Premium unterstützt Soloist Musik mit bis zu 24 Bit und 44,1 kHz](https://github.com/spotify/soloist#features).
+Je nach Konto, Titel und Verbindung kann Spotify eine niedrigere Qualität
+liefern. Zur Auswahl stehen auch **Sehr hoch**, **Hoch** und **Normal**.
+Das in Kodi angezeigte PCM-Format gibt keinen Aufschluss über die Qualität
+der Quelle.
+
+**Lautstärke normalisieren** ist standardmäßig aktiviert. Soloist gleicht
+die Lautstärke verschiedener Titel auch bei 100 % und bei verlustfreier
+Wiedergabe an. Deaktiviere die Option, um die ursprünglichen
+Lautstärkeunterschiede zu erhalten.
+
+Die **Anfangslautstärke** beträgt standardmäßig **100 %**. Beim Update von
+1.1.0 steigt der Standardwert von 80 % auf 100 %. Ein selbst gewählter Wert
+bleibt erhalten. Die Spotify-App kann die Lautstärke weiterhin regeln, solange
+**Lautstärke immer auf 100 % halten** deaktiviert ist. Beide Einstellungen
+sind von der Normalisierung und der Kodi-Lautstärke unabhängig.
+
+Soloist Lite setzt Qualität und Normalisierung vor jedem Start des Clients
+auch für bestehende Konten. Diese Soloist-Einstellungen sind undokumentiert
+und können sich mit künftigen Versionen ändern.
+
+### Audioausgabe
 
 **Automatisch** übernimmt die PCM-Abtastrate, die Soloist an den Audioserver
 schickt. Das Add-on reagiert auf Änderungen der Audiostreams und liest das
@@ -94,9 +120,8 @@ bitgenaue Ausgabe ist nicht garantiert.
 - Startest du in Kodi einen anderen Inhalt, pausiert Spotify. Die Option
   **Laufende Kodi-Wiedergabe nicht unterbrechen** schützt eine bereits
   laufende Wiedergabe.
-- Der Gerätename ist standardmäßig **Kodi**, die Anfangslautstärke **80 %**.
-  Mit **Lautstärke immer auf 100 % halten** kannst du die Lautstärke am
-  Receiver regeln.
+- Der Gerätename ist standardmäßig **Kodi**. Du kannst ihn unter
+  **Allgemein** ändern.
 - Im Programm-Add-on kannst du den Status abfragen, das Gerät freigeben,
   den API-Key ändern und die Einstellungen öffnen. Bei Änderungen der
   Einstellungen startet der Client neu.

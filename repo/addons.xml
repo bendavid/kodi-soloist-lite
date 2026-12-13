@@ -20,7 +20,7 @@
       </assets>
     </extension>
   </addon>
-  <addon id="service.soloist.lite" name="Soloist Lite" version="1.1.0" provider-name="bendavid, willheisenberg">
+  <addon id="service.soloist.lite" name="Soloist Lite" version="1.2.0" provider-name="bendavid, willheisenberg">
     <requires>
       <import addon="xbmc.python" version="3.0.1" />
       <import addon="tools.libatomic" version="1.0.0" optional="true" />

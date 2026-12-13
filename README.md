@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.1.0.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.2.0.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -51,6 +51,29 @@ Choose **Retry startup** in the program add-on after fixing a dependency.
   files and Kodi's environment alone and cannot supply a newer glibc.
 
 ## Audio and playback
+
+### Spotify settings
+
+Under **General**, **Preferred streaming quality** defaults to **Lossless**.
+[Soloist supports up to 24-bit/44.1 kHz music with Premium](https://github.com/spotify/soloist#features).
+Spotify may deliver a lower quality depending on your account, the track and
+the connection. You can also choose **Very high**, **High** or **Normal**.
+The PCM format shown in Kodi cannot confirm the source quality.
+
+**Volume normalisation** is on by default. Soloist balances loudness between
+songs even at 100% volume and during lossless playback. Turn it off to keep
+the original loudness differences.
+
+**Initial volume** defaults to **100%**. Upgrading from 1.1.0 raises the old
+default from 80% to 100% and preserves any explicitly selected level. The
+Spotify app can still adjust volume unless you enable **Always keep volume at
+100%**. Both settings are independent of normalisation and Kodi's volume.
+
+Soloist Lite applies the quality and normalisation settings before each client
+start, including for existing accounts. These use undocumented Soloist
+preferences and may change with future builds.
+
+### Audio output
 
 **Automatic** follows the PCM rate that Soloist sends to the sound server.
 The add-on watches audio stream events and reads the client's sample format via
@@ -83,8 +106,7 @@ trouble switching. There is no guarantee of bit-perfect output.
   in Spotify closes the stream and resuming in Spotify reopens it.
 - Starting another item in Kodi pauses Spotify. Enable **Don't interrupt other
   Kodi playback** to keep Spotify from taking over a busy player.
-- The default device name is **Kodi** and the initial volume is **80%**.
-  **Always keep volume at 100%** fixes Soloist's volume for use with a receiver.
+- The default device name is **Kodi**. You can change it under **General**.
 - Open the program add-on to check status, release the device back to Spotify,
   change the key or open settings. Changing settings restarts the client.
 

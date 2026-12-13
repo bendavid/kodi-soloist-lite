@@ -293,4 +293,6 @@ class Monitor(xbmc.Monitor):
 
 
 def run():
+    # Save the updated default before subscribing to settings changes.
+    utils.migrate_initial_volume(Path(xbmcvfs.translatePath(utils.ADDON_PROFILE)))
     Monitor().run()

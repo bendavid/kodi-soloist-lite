@@ -3,6 +3,19 @@
 	<section id="service.soloist.lite">
 		<category id="general" label="30000" help="">
 			<group id="1">
+				<setting id="streaming_quality" type="string" label="30019" help="30020">
+					<level>0</level>
+					<default>lossless</default>
+					<constraints>
+						<options>
+							<option label="30021">lossless</option>
+							<option label="30022">very_high</option>
+							<option label="30023">high</option>
+							<option label="30024">normal</option>
+						</options>
+					</constraints>
+					<control type="spinner" format="string"/>
+				</setting>
 				<setting id="sample_rate" type="string" label="30006" help="30007">
 					<level>0</level>
 					<default>0</default>
@@ -22,6 +35,11 @@
 						<heading>30001</heading>
 					</control>
 				</setting>
+				<setting id="normalize_volume" type="boolean" label="30025" help="30026">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
 				<setting id="pin_volume" type="boolean" label="30005" help="">
 					<level>0</level>
 					<default>false</default>
@@ -29,7 +47,7 @@
 				</setting>
 				<setting id="initial_volume" type="integer" label="30002" help="" parent="pin_volume">
 					<level>0</level>
-					<default>80</default>
+					<default>100</default>
 					<constraints>
 						<minimum>0</minimum>
 						<step>5</step>

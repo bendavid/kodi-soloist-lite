@@ -1,3 +1,5 @@
+import xml.etree.ElementTree as ET
+
 import xbmc
 import xbmcaddon
 import xbmcgui
@@ -14,7 +16,9 @@ USER_PROPERTY = "soloist.user"
 
 _DEFAULTS = {
     "device_name": "Kodi",
-    "initial_volume": "80",
+    "initial_volume": "100",
+    "streaming_quality": "lossless",
+    "normalize_volume": "true",
     "cache_mb": "500",
     "dnd_kodi": "false",
     "pin_volume": "false",
@@ -33,6 +37,19 @@ def get_setting(key):
 
 def get_bool(key):
     return get_setting(key) == "true"
+
+
+def migrate_initial_volume(profile):
+    # Kodi 21 reloads the saved 80 even when it marked that value as the
+    # previous default. Leave any explicitly selected volume alone.
+    if get_setting("initial_volume") != "80":
+        return
+    try:
+        saved = ET.parse(profile / "settings.xml").find("./setting[@id='initial_volume']")
+    except (OSError, ET.ParseError):
+        return
+    if saved is not None and saved.get("default") == "true" and saved.text == "80":
+        _ADDON.setSetting("initial_volume", _DEFAULTS["initial_volume"])
 
 
 def string(string_id):
