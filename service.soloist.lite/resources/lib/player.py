@@ -10,6 +10,7 @@ import json
 import threading
 import time
 
+import artwork
 import metadata
 import utils
 import xbmc
@@ -39,6 +40,7 @@ class Player(xbmc.Player):
         self._closing = threading.Event()
         self._item = xbmcgui.ListItem(path=url)
         self._tag = self._item.getMusicInfoTag()
+        self._artwork = artwork.Artwork()
 
     # --- state helpers --------------------------------------------------
 
@@ -163,11 +165,27 @@ class Player(xbmc.Player):
             self._tag.setArtist(info["artist"])
             self._tag.setAlbum(info["album"])
             self._tag.setDuration(info["duration"])
-            self._item.setArt({"thumb": info["cover"], "fanart": info["cover"]})
+            if self._artwork.select(info["cover"]):
+                self._item.setArt({"thumb": info["cover"], "fanart": info["cover"]})
+            if self._starting:
+                # Kodi can already report the URL while it is still opening
+                # the audio device. onAVStarted publishes the latest tag.
+                return
             if self._playing_ours():
                 self.updateInfoTag(self._item)
             elif info["title"] and not self.isPlaying():
                 utils.notification(info["artist"] or info["album"], info["title"])
+
+    def refresh_artwork(self):
+        # Keep artwork work out of audio startup, including rate changes.
+        if self._starting or not self._ours or self._released:
+            return
+        cover = self._artwork.poll()
+        if cover:
+            with self._lock:
+                self._item.setArt({"thumb": cover, "fanart": cover})
+                if self._playing_ours():
+                    self.updateInfoTag(self._item)
 
     def reopen(self):
         """Ask Kodi to read a fresh CAF header or SDP on a format change."""
@@ -264,5 +282,6 @@ class Player(xbmc.Player):
         # No lock and no blocking Player call: another thread may hold the
         # lock inside a Kodi call that waits for this shutdown to finish.
         self._closing.set()
+        self._artwork.close()
         if self._playing_ours():
             xbmc.executebuiltin("PlayerControl(Stop)")

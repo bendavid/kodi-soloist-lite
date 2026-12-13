@@ -4,11 +4,12 @@ import preferences
 import pytest
 
 
-def _expected(tier, normalize):
+def _expected(tier, normalize, downgrade="false"):
     return (
         f"audio.play_bitrate_enumeration={tier}\n"
         f"audio.play_bitrate_non_metered_enumeration={tier}\n"
         "audio.play_bitrate_non_metered_migrated=true\n"
+        f"audio.allow_downgrade={downgrade}\n"
         f"audio.normalize_v2={normalize}\n"
     ).encode()
 
@@ -34,7 +35,8 @@ def test_updates_all_accounts_preserves_other_lines_and_avoids_duplicates(tmp_pa
     global_prefs.write_bytes(b"audio.normalize_v2=true\nother.preference=42")
     unrelated = b"# header\r\nname=\xff\r\naudio.normalize_v2.other=true\n"
     user_prefs.write_bytes(
-        unrelated + _expected(2, "true") + b" audio.normalize_v2 =true\n"
+        unrelated + _expected(2, "true", "true") + b" audio.normalize_v2 =true\n"
+        + b" audio.allow_downgrade =true\n"
     )
     assert preferences.apply(tmp_path, "lossless", False)
     assert global_prefs.read_bytes() == b"other.preference=42\n" + _expected(5, "false")
@@ -45,9 +47,10 @@ def test_updates_all_accounts_preserves_other_lines_and_avoids_duplicates(tmp_pa
     assert user_prefs.stat().st_ino == before.st_ino
     # Soloist can rewrite preferences while it is running.
     global_prefs.write_bytes(b"other.preference=43\n")
-    assert preferences.apply(tmp_path, "very_high", True)
-    assert global_prefs.read_bytes() == b"other.preference=43\n" + _expected(4, "true")
-    assert user_prefs.read_bytes() == unrelated + _expected(4, "true")
+    assert preferences.apply(tmp_path, "very_high", True, allow_downgrade=True)
+    assert global_prefs.read_bytes() == b"other.preference=43\n" + _expected(4, "true", "true")
+    assert user_prefs.read_bytes() == unrelated + _expected(4, "true", "true")
+    assert (second / "prefs").read_bytes() == _expected(4, "true", "true")
 
 
 @pytest.mark.parametrize("link", [

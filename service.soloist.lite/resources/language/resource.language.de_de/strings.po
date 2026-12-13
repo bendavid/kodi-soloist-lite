@@ -111,6 +111,14 @@ msgctxt "#30027"
 msgid "Choose the volume when Soloist starts. Automatic lets Soloist choose the level, which may differ from the last volume used."
 msgstr "Wähle die Lautstärke beim Start von Soloist. Bei „Automatisch“ bestimmt Soloist den Pegel. Dieser kann von der zuletzt verwendeten Lautstärke abweichen."
 
+msgctxt "#30028"
+msgid "Automatically reduce quality on slow connections"
+msgstr "Qualität bei langsamer Verbindung automatisch reduzieren"
+
+msgctxt "#30029"
+msgid "Let Soloist lower streaming quality to avoid interruptions. With this off, playback may pause to buffer. Your account and the track still determine which qualities are available."
+msgstr "Soloist darf die Streaming-Qualität senken, um Unterbrechungen zu vermeiden. Ist die Option deaktiviert, kann die Wiedergabe zum Puffern pausieren. Die verfügbare Qualität hängt weiterhin von Konto und Titel ab."
+
 msgctxt "#30200"
 msgid "Downloading Soloist from Spotify…"
 msgstr "Soloist wird von Spotify heruntergeladen …"

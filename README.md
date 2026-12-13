@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.2.1.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.3.0.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -60,6 +60,12 @@ Spotify may deliver a lower quality depending on your account, the track and
 the connection. You can also choose **Very high**, **High** or **Normal**.
 The PCM format shown in Kodi cannot confirm the source quality.
 
+**Automatically reduce quality on slow connections** (`audio.allow_downgrade`)
+is off by default.
+Soloist Lite asks Soloist to keep the preferred quality even when the network
+slows down. Turn this on if playback pauses to buffer. The setting cannot
+enable lossless audio for an ineligible track or account.
+
 **Volume normalisation** is on by default. Soloist balances loudness between
 songs even at 100% volume and during lossless playback. Turn it off to keep
 the original loudness differences.
@@ -77,6 +83,20 @@ Soloist Lite applies the quality and normalisation settings before each client
 start, including for existing accounts. These use undocumented Soloist
 preferences and may change with future builds.
 
+### Now Playing artwork
+
+Soloist Lite shows Spotify's supplied cover immediately. For recognised
+Spotify album covers it checks for a higher-resolution version in the
+background. If available, Kodi uses it for both the cover and the background.
+If the check fails, the original stays in place.
+
+Kodi 21 normally caches square images at up to 720 × 720 pixels, even when
+used as background art. To keep more detail, you can set
+[`<imageres>2000</imageres>`](https://kodi.wiki/view/Advancedsettings.xml#imageres)
+inside `<advancedsettings>` in your Kodi profile's `advancedsettings.xml`.
+This affects all newly cached artwork in that profile and can increase
+storage and memory use. Soloist Lite leaves this setting unchanged.
+
 ### Audio output
 
 **Automatic** follows the PCM rate that Soloist sends to the sound server.
@@ -90,6 +110,9 @@ private sink and sends it to Kodi in Core Audio Format (CAF). Kodi's built-in
 FFmpeg input reads a private Unix socket in a temporary directory under
 `/tmp`. This preserves the monitor's float samples without an integer conversion
 or a network port for audio. The service removes the socket when the stream closes.
+Kodi opens the socket once to identify the format and again for playback.
+The add-on retains 100 ms of captured audio so the player starts with data
+already queued. This can add up to 100 ms of latency when opening a stream.
 
 If Kodi cannot open the socket or play CAF, the service retries with **24-bit
 RTP** on localhost for the rest of the session. If the recorder is unavailable

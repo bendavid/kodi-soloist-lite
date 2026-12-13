@@ -32,6 +32,7 @@ def test_socket_probe_and_player_get_independent_headers_and_shared_pcm(monkeypa
     prefix = caf.header(rate)
     block = struct.pack("<ff", 0.125 + 2**-26, -1.25) * (rate // 100)
     silence = bytes(len(block))
+    lead = [struct.pack("<ff", i / 10, 0) * (rate // 100) for i in range(10)]
     with socket.socket(socket.AF_UNIX) as probe, socket.socket(socket.AF_UNIX) as player:
         probe.settimeout(2)
         player.settimeout(2)
@@ -42,11 +43,17 @@ def test_socket_probe_and_player_get_independent_headers_and_shared_pcm(monkeypa
             assert path.is_socket()
             assert path.parent.stat().st_mode & 0o777 == 0o700
             probe.connect(str(path))
+            for chunk in lead:
+                os.write(write, chunk)
             os.write(write, silence)
-            assert probe.recv(len(prefix + silence)) == prefix + silence
+            expected = prefix + b"".join(lead) + silence
+            assert probe.recv(len(expected)) == expected
             player.connect(str(path))
             os.write(write, block)
-            assert player.recv(len(prefix + block)) == prefix + block
+            # The second connection starts 100 ms back from its own first
+            # block. The probe continues without duplicating samples.
+            expected = prefix + b"".join(lead[1:]) + silence + block
+            assert player.recv(len(expected)) == expected
             assert probe.recv(len(block)) == block
             probe.close()
             os.write(write, silence)

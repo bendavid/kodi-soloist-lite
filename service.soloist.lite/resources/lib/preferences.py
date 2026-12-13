@@ -32,7 +32,7 @@ def _update(path, values):
         runtime.write_private(path, updated)
 
 
-def apply(state, quality, normalize):
+def apply(state, quality, normalize, *, allow_downgrade=False):
     """Update global and existing account stores. Return False on partial failure."""
     tier = _QUALITY.get(quality, _QUALITY["lossless"])
     values = {
@@ -40,6 +40,7 @@ def apply(state, quality, normalize):
         b"audio.play_bitrate_non_metered_enumeration": tier,
         # Otherwise the engine can replace the non-metered tier on startup.
         b"audio.play_bitrate_non_metered_migrated": b"true",
+        b"audio.allow_downgrade": b"true" if allow_downgrade else b"false",
         b"audio.normalize_v2": b"true" if normalize else b"false",
     }
     settings = state / "settings"

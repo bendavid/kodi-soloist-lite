@@ -4,12 +4,14 @@ import socket
 import struct
 import tempfile
 import threading
+from collections import deque
 from contextlib import ExitStack
 
 import capture
 
 _FRAME_BYTES = 2 * 4
 _MAX_CLIENTS = 4
+_HISTORY_BLOCKS = 10  # 100 ms at 10 ms per block
 
 
 def header(rate):
@@ -38,10 +40,17 @@ def stream(source, listener, rate):
     prefix = header(rate)
     block = (rate // 100) * _FRAME_BYTES  # 10 ms of whole stereo frames
     clients = {}
+    history = deque(maxlen=_HISTORY_BLOCKS)
     try:
         while pcm := source.read(block):
             if len(pcm) % _FRAME_BYTES:
                 break
+            # Kodi probes the socket, then connects again for playback. Retain
+            # a short lead so the player can fill its queue during startup
+            # without losing the audio captured while it was probing.
+            if len(history) < _HISTORY_BLOCKS:
+                history.append(pcm)
+                continue
             # A new reader always starts with its own header at a frame boundary.
             try:
                 client, _ = listener.accept()
@@ -50,9 +59,10 @@ def stream(source, listener, rate):
             else:
                 if len(clients) < _MAX_CLIENTS:
                     client.setblocking(False)
-                    clients[client] = bytearray(prefix)
+                    clients[client] = bytearray(prefix + b"".join(history))
                 else:
                     client.close()
+            history.append(pcm)
             for client, pending in list(clients.items()):
                 pending.extend(pcm)
                 # Never block capture or drop bytes mid-frame for a slow reader.

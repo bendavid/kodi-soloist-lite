@@ -158,6 +158,7 @@ class Session:
                 self._player.reopen()
             if changed:
                 self._sink.finish_switch()
+            self._player.refresh_artwork()
         return self._client.process.poll()
 
     def _dispatch(self, message):

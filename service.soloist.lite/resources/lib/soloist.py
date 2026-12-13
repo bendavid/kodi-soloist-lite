@@ -28,6 +28,7 @@ class Soloist:
         if not preferences.apply(
             runtime.directory / "state", utils.get_setting("streaming_quality"),
             utils.get_bool("normalize_volume"),
+            allow_downgrade=utils.get_bool("allow_downgrade"),
         ):
             utils.log("Could not apply all Soloist audio preferences", xbmc.LOGWARNING)
         volume = "100" if utils.get_bool("pin_volume") else utils.get_setting("initial_volume")

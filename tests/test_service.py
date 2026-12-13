@@ -36,6 +36,7 @@ def test_key_only_on_stdin_and_audio_target_in_both_backends(monkeypatch, tmp_pa
     assert args[args.index("--initial-volume")+1] == "100"
     prefs = (tmp_path / "state/settings/prefs").read_text().splitlines()
     assert "audio.play_bitrate_enumeration=5" in prefs
+    assert "audio.allow_downgrade=false" in prefs
     assert "audio.normalize_v2=true" in prefs
     assert args[args.index("--audio-device")+1] == "private_audio"
     assert args[args.index("--ws")+1] == "127.0.0.1:54321"
@@ -58,6 +59,7 @@ def test_audio_preferences_applied_before_launch_independently_of_volume(
     settings = {
         "pin_volume": pin, "initial_volume": initial,
         "streaming_quality": "very_high", "normalize_volume": "false",
+        "allow_downgrade": "true",
     }
     monkeypatch.setattr(utils.xbmcaddon.Addon, "getSetting", lambda self, k: settings.get(k, ""))
 
@@ -69,6 +71,7 @@ def test_audio_preferences_applied_before_launch_independently_of_volume(
             assert args[args.index("--initial-volume") + 1] == volume
         prefs = (kwargs["cwd"] / "state/settings/prefs").read_text().splitlines()
         assert "audio.play_bitrate_enumeration=4" in prefs
+        assert "audio.allow_downgrade=true" in prefs
         assert "audio.normalize_v2=false" in prefs
         return Mock(stdout=io.StringIO(), poll=Mock(return_value=0))
 

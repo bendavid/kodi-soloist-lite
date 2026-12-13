@@ -18,6 +18,7 @@ _DEFAULTS = {
     "device_name": "Kodi",
     "initial_volume": "100",
     "streaming_quality": "lossless",
+    "allow_downgrade": "false",
     "normalize_volume": "true",
     "cache_mb": "500",
     "dnd_kodi": "false",
