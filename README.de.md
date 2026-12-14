@@ -32,7 +32,7 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.4.1.zip).
+Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.5.0.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
@@ -120,6 +120,16 @@ Diagnosemeldungen von Soloist ermittelt. Wenn Soloist die Abtastrate bereits
 geändert hat, ist die ursprüngliche Rate hier nicht mehr verfügbar. Bei einem
 Wechsel öffnet Kodi den Stream mit der neuen Abtastrate erneut.
 Dabei kann eine kurze Pause entstehen.
+
+Unter PipeWire bleibt bei einem Wechsel der Abtastrate derselbe virtuelle
+Ausgang (`soloist_lite`) aktiv. Im automatischen Modus fordert Soloist mit
+`node.force-rate=0` die Abtastrate des Streams für den PipeWire-Graphen an.
+Auch das Aufnahmeprogramm fordert die erkannte Rate an. Wenn PipeWire sie
+übernimmt, entfällt bei 44,1 kHz der Umweg über 48 kHz. Bei einer festen
+Abtastrate wird der gewählte Wert angefordert. Die Anforderung gilt für den
+verbundenen Graphen. Die globalen Einstellungen des Audioservers bleiben
+unverändert. Ein eigenständiger PulseAudio-Server verwendet weiterhin einen
+eigenen Ausgang pro Abtastrate.
 
 Standardmäßig liest Soloist Lite das Stereosignal am virtuellen Ausgang mit
 **32-Bit-Gleitkommapräzision** aus und überträgt es im Core Audio Format

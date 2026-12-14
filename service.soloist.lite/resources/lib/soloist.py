@@ -22,8 +22,23 @@ def setup_key(runtime, key):
     ).returncode
 
 
+def _audio_env(env, sink, pipewire_rate):
+    child = {**env, "PULSE_SINK": sink}
+    if pipewire_rate is not None:
+        # Request the rate as soon as Soloist connects, before capture starts.
+        # Zero follows the playback stream's own rate. Soloist can use either
+        # native PipeWire or libpulse, so supply the property to both clients.
+        prop = f"node.force-rate={pipewire_rate}"
+        props = child.get("PIPEWIRE_PROPS", "").strip()
+        if props.startswith("{") and props.endswith("}"):
+            props = props[1:-1].strip()
+        child["PIPEWIRE_PROPS"] = "{ " + (props + " " + prop).strip() + " }"
+        child["PULSE_PROP"] = (child.get("PULSE_PROP", "") + " " + prop).strip()
+    return child
+
+
 class Soloist:
-    def __init__(self, runtime, key, sink, ws_port):
+    def __init__(self, runtime, key, sink, ws_port, *, pipewire_rate=None):
         self._key = key
         if not preferences.apply(
             runtime.directory / "state", utils.get_setting("streaming_quality"),
@@ -43,7 +58,7 @@ class Soloist:
         if volume != _AUTOMATIC_VOLUME:
             args.extend(["--initial-volume", volume])
         self.process = subprocess.Popen(
-            args, cwd=runtime.directory, env={**runtime.env, "PULSE_SINK": sink},
+            args, cwd=runtime.directory, env=_audio_env(runtime.env, sink, pipewire_rate),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding="utf-8", errors="replace", umask=0o077,
         )

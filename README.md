@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.4.1.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.5.0.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -108,6 +108,14 @@ The add-on watches audio stream events and reads the client's sample format via
 `pactl`. It never infers the rate from Soloist's diagnostic messages. If Soloist
 already resampled a track, the original rate is unavailable here. When a rate
 changes, Kodi reopens the stream at the new rate. This can cause a brief gap.
+
+On PipeWire, one virtual sink (`soloist_lite`) stays connected across rate
+changes. In Automatic mode, Soloist requests its own stream rate for the
+PipeWire graph with `node.force-rate=0`. The recorder also requests the
+detected rate. This avoids a round trip through 48 kHz for 44.1 kHz audio
+when PipeWire honours the request. Fixed mode requests the selected rate.
+These requests apply to the connected graph and leave the server-wide clock
+settings unchanged. Standalone PulseAudio keeps a separate sink for each rate.
 
 By default, Soloist Lite captures **32-bit floating-point stereo** from the
 private sink and sends it to Kodi in Core Audio Format (CAF). Kodi's built-in

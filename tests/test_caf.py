@@ -36,8 +36,8 @@ def test_socket_probe_and_player_get_independent_headers_and_shared_pcm(monkeypa
     with socket.socket(socket.AF_UNIX) as probe, socket.socket(socket.AF_UNIX) as player:
         probe.settimeout(2)
         player.settimeout(2)
-        with closing(caf.Sender("private.monitor", rate)) as sender:
-            record.assert_called_once_with("private.monitor", rate, "float32le")
+        with closing(caf.Sender("private.monitor", rate, force_rate=True)) as sender:
+            record.assert_called_once_with("private.monitor", rate, "float32le", force_rate=True)
             assert sender.url.startswith("unix:///")
             path = Path(sender.url.removeprefix("unix://"))
             assert path.is_socket()
@@ -103,12 +103,14 @@ def test_partial_writes_and_slow_probe_do_not_corrupt_or_stall_playback():
     player.close.assert_called_once()
 
 
-def test_pacat_records_float32_from_selected_monitor(monkeypatch):
+@pytest.mark.parametrize("pipewire", [True, False])
+def test_pacat_records_float32_from_selected_monitor(monkeypatch, pipewire):
     launch = Mock()
     monkeypatch.setattr(capture.shutil, "which", lambda name: "/bin/pacat" if name == "pacat" else None)
     monkeypatch.setattr(capture.subprocess, "Popen", launch)
-    capture.record("private.monitor", 96000, "float32le")
+    capture.record("private.monitor", 96000, "float32le", force_rate=pipewire)
     args = launch.call_args.args[0]
     assert args[0] == "/bin/pacat"
+    assert ("--property=node.force-rate=96000" in args) == pipewire
     assert {"--record", "--raw", "--format=float32le", "--rate=96000",
             "--channels=2", "--device=private.monitor"} <= set(args)

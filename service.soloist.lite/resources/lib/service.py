@@ -68,7 +68,10 @@ class Session:
         )
         try:
             self._player = player.Player(self._sink.url, self.send)
-            self._client = soloist.Soloist(host, key, pulseaudio.SINK, self._ws_port)
+            self._client = soloist.Soloist(
+                host, key, pulseaudio.SINK, self._ws_port,
+                pipewire_rate=rate if self._sink.pipewire else None,
+            )
         except Exception:
             self._sink.close()
             raise

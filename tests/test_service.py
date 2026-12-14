@@ -11,7 +11,22 @@ import soloist
 import utils
 
 
-def test_key_only_on_stdin_and_audio_target_in_both_backends(monkeypatch, tmp_path):
+@pytest.mark.parametrize("rate", [0, 44100, 48000])
+@pytest.mark.parametrize("props", ["node.latency=256/48000", "{ node.latency=256/48000 }"])
+def test_pipewire_clock_request_is_local_to_soloist(rate, props):
+    env = {"PIPEWIRE_PROPS": props, "PULSE_PROP": "media.role=Music", "OTHER": "abc"}
+    child = soloist._audio_env(env, "private", rate)
+    assert child == {
+        "PULSE_SINK": "private", "OTHER": "abc",
+        "PIPEWIRE_PROPS": f"{{ node.latency=256/48000 node.force-rate={rate} }}",
+        "PULSE_PROP": f"media.role=Music node.force-rate={rate}",
+    }
+    assert env == {"PIPEWIRE_PROPS": props, "PULSE_PROP": "media.role=Music", "OTHER": "abc"}
+    assert soloist._audio_env(env, "private", None) == {**env, "PULSE_SINK": "private"}
+
+
+@pytest.mark.parametrize("rate", [None, 0, 48000])
+def test_key_only_on_stdin_and_audio_target_in_both_backends(monkeypatch, tmp_path, rate):
     host = SimpleNamespace(directory=tmp_path, env={"PULSE_SERVER": "unix:/tmp/pulse"})
     secret = "example-secret"
     setup = Mock(return_value=SimpleNamespace(returncode=0))
@@ -27,7 +42,7 @@ def test_key_only_on_stdin_and_audio_target_in_both_backends(monkeypatch, tmp_pa
     child.wait.side_effect = [subprocess.TimeoutExpired("soloist", 3), 0]
     launch = Mock(return_value=child)
     monkeypatch.setattr(subprocess, "Popen", launch)
-    daemon = soloist.Soloist(host, secret, "private_audio", 54321)
+    daemon = soloist.Soloist(host, secret, "private_audio", 54321, pipewire_rate=rate)
     daemon.stop()
     child.terminate.assert_called_once()
     child.kill.assert_called_once()
@@ -40,7 +55,12 @@ def test_key_only_on_stdin_and_audio_target_in_both_backends(monkeypatch, tmp_pa
     assert "audio.normalize_v2=true" in prefs
     assert args[args.index("--audio-device")+1] == "private_audio"
     assert args[args.index("--ws")+1] == "127.0.0.1:54321"
-    assert launch.call_args.kwargs["env"] == {**host.env, "PULSE_SINK": "private_audio"}
+    env = {"PULSE_SERVER": "unix:/tmp/pulse", "PULSE_SINK": "private_audio"}
+    if rate is not None:
+        env["PIPEWIRE_PROPS"] = f"{{ node.force-rate={rate} }}"
+        env["PULSE_PROP"] = f"node.force-rate={rate}"
+    assert launch.call_args.kwargs["env"] == env
+    assert host.env == {"PULSE_SERVER": "unix:/tmp/pulse"}
     assert "user" not in launch.call_args.kwargs
     assert secret not in str(launch.call_args)
     assert logs == ["soloist: error [redacted]"]

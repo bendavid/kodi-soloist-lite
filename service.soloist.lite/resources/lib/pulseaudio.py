@@ -68,9 +68,11 @@ def _create_node(name, rate):
     # Kodi 21's native PipeWire backend can deadlock rescanning devices as
     # pactl disconnects. Leave node.description unset so Kodi ignores this
     # internal sink. Its name and monitor are still available to audio clients.
+    # Leaving the format's rate open lets the same node follow its graph clock.
+    rate_property = f"audio.rate={rate} " if rate else ""
     properties = (
         f"{{ factory.name=support.null-audio-sink node.name={name} media.class=Audio/Sink "
-        f"audio.position=[ FL FR ] audio.format=F32LE audio.rate={rate} "
+        f"audio.position=[ FL FR ] audio.format=F32LE {rate_property}"
         "node.virtual=true device.class=abstract priority.session=0 "
         "object.linger=true soloist.lite.managed=true }"
     )
@@ -234,20 +236,27 @@ class AudioSink:
             raise
 
     def _sink_for(self, rate):
+        # PipeWire uses one sink for the session. Zero means an unconstrained
+        # format. PulseAudio still needs a separate null sink for each rate.
+        if self.pipewire:
+            rate = self.fixed_rate
         if rate not in self._sinks:
-            name = SINK if rate == self.preferred else f"{SINK}_{rate}"
+            name = SINK if not rate or rate == self.preferred else f"{SINK}_{rate}"
             if self._native:
                 if _create_node(name, rate):
                     self._sinks[rate] = name, None
-                    utils.log(f"Created private PipeWire sink {name} at {rate} Hz")
+                    mode = f"{rate} Hz" if rate else "adaptive rate"
+                    utils.log(f"Created private PipeWire sink {name} ({mode})")
                     return name
                 utils.log("Cannot create private PipeWire sink, trying module-null-sink", xbmc.LOGWARNING)
                 self._native = False
-            args = (
+            args = [
                 "load-module", "module-null-sink", f"sink_name={name}",
-                "format=float32le", f"rate={rate}", "channels=2",
+                "format=float32le", "channels=2",
                 "sink_properties=device.class=abstract",
-            )
+            ]
+            if rate:
+                args.append(f"rate={rate}")
             # Native PulseAudio otherwise buffers up to two seconds before
             # the first packet. Older versions don't understand norewinds.
             module = "" if self.pipewire else _pactl(*args, "norewinds=yes")
@@ -262,7 +271,7 @@ class AudioSink:
         monitor = f"{name}.monitor"
         if self._use_caf:
             try:
-                self._sender = caf.Sender(monitor, rate)
+                self._sender = caf.Sender(monitor, rate, force_rate=self.pipewire)
             except OSError as e:
                 utils.log(f"Cannot start CAF ({e}), trying RTP", xbmc.LOGWARNING)
                 self._use_caf = False
@@ -277,7 +286,7 @@ class AudioSink:
         bits, payload = 24, 127
         if self._high_precision:
             try:
-                self._sender = rtp.Sender(monitor, rate, self.endpoint)
+                self._sender = rtp.Sender(monitor, rate, self.endpoint, force_rate=self.pipewire)
             except OSError as e:
                 utils.log(f"Cannot start L24 ({e}), trying 16-bit RTP", xbmc.LOGWARNING)
                 self._high_precision = False

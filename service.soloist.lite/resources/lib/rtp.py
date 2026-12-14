@@ -25,9 +25,9 @@ def stream(source, send):
 
 
 class Sender:
-    def __init__(self, monitor, rate, endpoint):
+    def __init__(self, monitor, rate, endpoint, *, force_rate=False):
         self.endpoint = endpoint
-        self.process = capture.record(monitor, rate, "s24be")
+        self.process = capture.record(monitor, rate, "s24be", force_rate=force_rate)
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 

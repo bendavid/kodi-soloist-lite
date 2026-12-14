@@ -73,7 +73,7 @@ def test_correct_routing_moves_nothing(pactl, tmp_path):
     assert pactl.moves == []
 
 
-def test_pipewire_private_nodes_avoid_kodi_rescans_and_follow_rate(pactl, tmp_path, monkeypatch):
+def test_pipewire_reuses_one_adaptive_node_without_kodi_rescans(pactl, tmp_path, monkeypatch):
     pactl.name = "PulseAudio (on PipeWire 1.6.12)"
     monkeypatch.setattr(pa.shutil, "which", lambda name: "/usr/bin/" + name)
     tag = {"soloist.lite.managed": "true"}
@@ -91,37 +91,64 @@ def test_pipewire_private_nodes_avoid_kodi_rescans_and_follow_rate(pactl, tmp_pa
             destroyed.append(args[0])
         else:
             assert command == "create-node" and args[0] == "adapter"
-            rate = 44100 if not created else 48000
-            name = pa.SINK if not created else pa.SINK + "_48000"
             props = args[1]
             assert "node.description" not in props
+            assert "audio.rate" not in props and "node.force-rate" not in props
             assert {
-                "factory.name=support.null-audio-sink", f"node.name={name}", f"audio.rate={rate}",
+                "factory.name=support.null-audio-sink", f"node.name={pa.SINK}",
                 "audio.format=F32LE", "media.class=Audio/Sink", "soloist.lite.managed=true",
                 "object.linger=true", "priority.session=0",
             } <= set(props.split())
             assert "audio.position=[ FL FR ]" in props
-            pactl.lists["sinks"].append({"index": 23 + len(created), "name": name, "properties": tag})
-            created.append(name)
+            pactl.lists["sinks"].append({"index": 23, "name": pa.SINK, "properties": tag})
+            created.append(pa.SINK)
         return True
 
     monkeypatch.setattr(pa, "_pw_cli", pw_cli)
-    recorder = Mock(url="unix:///tmp/test/audio.caf")
-    launch = Mock(return_value=recorder)
+    captures = [Mock(url=f"unix:///tmp/{n}/audio.caf") for n in range(3)]
+    launch = Mock(side_effect=captures)
     monkeypatch.setattr(caf, "Sender", launch)
     sink = make_sink(tmp_path, high_precision=True)
     assert destroyed == ["soloist_lite_32000"]
     assert sink.refresh()
-    launch.assert_called_once_with("soloist_lite.monitor", 44100)
-    pactl.lists["sink-inputs"] = [spotify(48000)]
-    assert sink.refresh(force=True)
-    launch.assert_called_with("soloist_lite_48000.monitor", 48000)
-    assert pactl.moves == [("move-sink-input", "21", "soloist_lite_48000")]
-    sink.finish_switch()
-    assert created == ["soloist_lite", "soloist_lite_48000"]
+    launch.assert_called_once_with("soloist_lite.monitor", 44100, force_rate=True)
+    for i, rate in enumerate((48000, 44100), start=1):
+        pactl.lists["sink-inputs"] = [spotify(rate)]
+        sink._watch.dirty.set()
+        assert sink.refresh()
+        assert sink.rate == rate and sink.url == captures[i].url
+        launch.assert_called_with("soloist_lite.monitor", rate, force_rate=True)
+        captures[i - 1].close.assert_not_called()
+        sink.finish_switch()
+        captures[i - 1].close.assert_called_once()
+        assert not sink.refresh(force=True)
+    assert launch.call_count == 3
+    assert not pactl.moves
+    assert created == [pa.SINK]
     sink.close()
-    assert destroyed == ["soloist_lite_32000", "soloist_lite_48000", "soloist_lite"]
+    captures[-1].close.assert_called_once()
+    assert destroyed == ["soloist_lite_32000", pa.SINK]
     assert not pactl.loaded and not pactl.unloaded
+
+
+@pytest.mark.parametrize("rate", [44100, 48000])
+def test_pipewire_fixed_rate_ignores_input_changes(pactl, tmp_path, monkeypatch, rate):
+    pactl.name = "PulseAudio (on PipeWire 1.6.12)"
+    monkeypatch.setattr(pa.shutil, "which", lambda _: "/usr/bin/pw-cli")
+    command = Mock(return_value=True)
+    monkeypatch.setattr(pa, "_pw_cli", command)
+    monkeypatch.setattr(pa, "_private_nodes", Mock(side_effect=[set(), {pa.SINK}, {pa.SINK}]))
+    launch = Mock(return_value=Mock(url="unix:///tmp/audio.caf"))
+    monkeypatch.setattr(caf, "Sender", launch)
+    sink = make_sink(tmp_path, fixed_rate=rate, high_precision=True)
+    assert f"audio.rate={rate}" in command.call_args.args[2].split()
+    assert sink.refresh()
+    pactl.lists["sink-inputs"] = [spotify(48000)]
+    assert not sink.refresh(force=True)
+    launch.assert_called_once_with(pa.SINK + ".monitor", rate, force_rate=True)
+    assert not pactl.moves
+    sink.close()
+    command.assert_called_with("destroy", pa.SINK)
 
 
 @pytest.mark.parametrize("created", [True, False])
@@ -135,6 +162,7 @@ def test_pipewire_command_failure_or_missing_node_uses_pulse_module(
     sink = make_sink(tmp_path)
     assert pactl.loaded[0][1] == "module-null-sink"
     assert "norewinds=yes" not in pactl.loaded[0]
+    assert not any(arg.startswith("rate=") for arg in pactl.loaded[0])
     sink.close()
     command.assert_called_once()
     assert pactl.unloaded == ["47"]
@@ -198,14 +226,17 @@ def test_auto_switch_reuses_sinks_and_describes_actual_payload(pactl, tmp_path, 
     assert sink.refresh()
     assert sink.rate == 48000
     assert b"a=rtpmap:127 L16/48000/2\r\n" in path.read_bytes()
-    assert pactl.moves == [("move-sink-input", "21", pa.SINK + "_48000")]
+    if sink.pipewire:
+        assert not pactl.moves
+    else:
+        assert pactl.moves == [("move-sink-input", "21", pa.SINK + "_48000")]
     assert pactl.unloaded == ["48"]
     pactl.lists["sink-inputs"] = [spotify(44100, **{"application.process.id": "1337"})]
     assert sink.refresh(force=True)
     assert sink.rate == 44100
-    assert sum("module-null-sink" in args for args in pactl.loaded) == 2
+    assert sum("module-null-sink" in args for args in pactl.loaded) == (1 if sink.pipewire else 2)
     sink.close()
-    assert sorted(pactl.unloaded) == ["47", "48", "49", "50", "51"]
+    assert sorted(pactl.unloaded) == [str(i) for i in range(47, 47 + len(pactl.loaded))]
 
 
 def test_fixed_48khz_with_44100_input(pactl, tmp_path):
@@ -218,6 +249,31 @@ def test_fixed_48khz_with_44100_input(pactl, tmp_path):
     assert b"m=audio 23433 RTP/AVP 127\r\n" in sdp
     assert b"a=rtpmap:127 L16/48000/2\r\n" in sdp
     assert b"c=IN IP4 127.0.0.1\r\n" in sdp
+
+
+def test_pipewire_module_and_l24_follow_active_stream(pactl, tmp_path, monkeypatch):
+    pactl.name = "PulseAudio (on PipeWire 1.6.12)"
+    launch = Mock()
+    monkeypatch.setattr(rtp, "Sender", launch)
+    sink = make_sink(tmp_path, high_precision=True, prefer_caf=False)
+    pactl.lists["sink-inputs"] = [
+        spotify(44100), spotify(48000, index=22), dict(spotify(96000, index=23), corked=True)
+    ]
+    assert sink.refresh()
+    launch.assert_called_once_with(pa.SINK + ".monitor", 48000, sink.endpoint, force_rate=True)
+    # A policy manager may still move our playback and capture streams.
+    pactl.lists["sink-inputs"] = [spotify(48000, sink=24)]
+    pactl.lists["source-outputs"] = [
+        {"index": 11, "source": 25, "properties": {"application.process.id": "999"}}
+    ]
+    launch.return_value.process.pid = 999
+    assert not sink.refresh(force=True)
+    assert pactl.moves == [
+        ("move-sink-input", "21", pa.SINK),
+        ("move-source-output", "11", pa.SINK + ".monitor"),
+    ]
+    assert len(pactl.loaded) == 1
+    sink.close()
 
 
 def test_wait_for_first_input_no_churn_on_missing_or_broken_query(pactl, tmp_path, monkeypatch):
@@ -235,7 +291,7 @@ def test_wait_for_first_input_no_churn_on_missing_or_broken_query(pactl, tmp_pat
 
 def test_l24_and_fallback_on_failed_recorder(pactl, tmp_path, monkeypatch):
     sender = SimpleNamespace(thread=SimpleNamespace(is_alive=lambda: False), close=lambda: None)
-    monkeypatch.setattr(rtp, "Sender", lambda *args: sender)
+    monkeypatch.setattr(rtp, "Sender", Mock(return_value=sender))
     sink = make_sink(tmp_path, high_precision=True, prefer_caf=False)
     assert sink.refresh()
     path = tmp_path / "soloist.sdp"
@@ -251,7 +307,7 @@ def test_default_caf_rate_switch_keeps_old_socket_until_kodi_stops(pactl, tmp_pa
     monkeypatch.setattr(caf, "Sender", launch)
     sink = pa.AudioSink(23433, tmp_path / "soloist.sdp")
     assert sink.refresh()
-    launch.assert_called_once_with(pa.SINK + ".monitor", 44100)
+    launch.assert_called_once_with(pa.SINK + ".monitor", 44100, force_rate=False)
     assert sink.url == first.url
     assert not sink.refresh(force=True)
     pactl.lists["sink-inputs"] = [spotify(96000)]

@@ -75,7 +75,7 @@ def stream(source, listener, rate):
 
 
 class Sender:
-    def __init__(self, monitor, rate):
+    def __init__(self, monitor, rate, *, force_rate=False):
         # A short path fits sockaddr_un even when the Kodi profile path is long.
         # TemporaryDirectory creates a fresh 0700 directory for each stream.
         with ExitStack() as stack:
@@ -88,7 +88,7 @@ class Sender:
             self._listener.bind(path)
             self._listener.listen(_MAX_CLIENTS)
             self._listener.setblocking(False)
-            self.process = capture.record(monitor, rate, "float32le")
+            self.process = capture.record(monitor, rate, "float32le", force_rate=force_rate)
             self.thread = threading.Thread(target=self._run, args=(rate,), daemon=True)
             self.thread.start()
             stack.callback(capture.stop_process, self.process, self.thread)
