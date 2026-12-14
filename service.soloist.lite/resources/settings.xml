@@ -81,7 +81,7 @@
 					<default>true</default>
 					<control type="toggle"/>
 				</setting>
-				<setting id="prefer_caf" type="boolean" label="30017" help="30018" parent="high_precision">
+				<setting id="prefer_inputstream" type="boolean" label="30017" help="30018" parent="high_precision">
 					<level>2</level>
 					<default>true</default>
 					<dependencies>

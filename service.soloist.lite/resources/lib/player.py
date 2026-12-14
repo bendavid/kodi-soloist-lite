@@ -25,7 +25,7 @@ class Player(xbmc.Player):
         super().__init__()
         self._url = url
         self._next_url = url
-        self._caf_deadline = None
+        self._inputstream_deadline = None
         self._send = send_command
         self._lock = threading.RLock()
         self._status = "idle"
@@ -89,27 +89,23 @@ class Player(xbmc.Player):
         self._url = self._next_url
         self._item.setPath(self._url)
         self._starting = True
-        self._caf_deadline = None
+        self._inputstream_deadline = None
         item = self._item
-        if self._url.startswith("unix://"):
-            # Hand the socket directly to FFmpeg. A music tag at open time
-            # selects PAPlayer, so apply metadata only once VideoPlayer starts.
-            # For SDP leave Kodi in charge of opening the RTP protocol.
+        if self._url.startswith("soloist://"):
+            # A music tag at open time selects PAPlayer. Publish it after
+            # VideoPlayer starts so Kodi uses the native demuxer.
             item = xbmcgui.ListItem(path=self._url)
-            item.setProperty("inputstream", "inputstream.ffmpeg")
-            # Kodi doesn't detect live audio on unix://. After an underrun it
-            # can otherwise refill the entire eight-second audio queue.
-            item.setProperty("isrealtimestream", "true")
+            item.setProperty("inputstream", "inputstream.soloist")
             item.setContentLookup(False)
-            self._caf_deadline = time.monotonic() + 5
+            self._inputstream_deadline = time.monotonic() + 5
         self.play(self._url, item)
 
-    def caf_failed(self):
-        """Let the service thread retry when Kodi cannot open Unix sockets."""
+    def inputstream_failed(self):
+        """Let the service thread retry when Kodi cannot open the native stream."""
         with self._lock:
-            if self._caf_deadline is None or time.monotonic() < self._caf_deadline:
+            if self._inputstream_deadline is None or time.monotonic() < self._inputstream_deadline:
                 return False
-            self._caf_deadline = None
+            self._inputstream_deadline = None
             self._starting = self._reopen = False
             return self._status in _ACTIVE and not self._released and not self._playing_other()
 
@@ -120,7 +116,7 @@ class Player(xbmc.Player):
         with self._lock:
             self._status = status
             if status not in _ACTIVE:
-                self._caf_deadline = None
+                self._inputstream_deadline = None
             if status in _ACTIVE:
                 self._released = False
                 if self._playing_ours():
@@ -206,7 +202,7 @@ class Player(xbmc.Player):
                 self.updateInfoTag(self._item)
 
     def reopen(self):
-        """Ask Kodi to read a fresh CAF header or SDP on a format change."""
+        """Ask Kodi to read a fresh RTP description on a format change."""
         with self._lock:
             if self._closing.is_set() or self._released or self._status not in _ACTIVE:
                 return
@@ -225,7 +221,7 @@ class Player(xbmc.Player):
         """A client gives the device back and takes care of Kodi's player."""
         with self._lock:
             self._released = True
-            self._caf_deadline = None
+            self._inputstream_deadline = None
 
     # --- Kodi -> Soloist ------------------------------------------------
 
@@ -235,7 +231,7 @@ class Player(xbmc.Player):
             if self._closing.is_set():
                 return
             self._starting = False
-            self._caf_deadline = None
+            self._inputstream_deadline = None
             if self._playing_ours():
                 self._ours = True
                 if self._reopen:
@@ -280,10 +276,10 @@ class Player(xbmc.Player):
                 return
             # Kodi can report a failed open as a stop before onAVStarted.
             # A stop after that callback is the user's normal stop control.
-            failed_open = self._caf_deadline is not None and not self.isPlaying()
-            lost_stream = unexpected and self._ours and self._url.startswith("unix://")
+            failed_open = self._inputstream_deadline is not None and not self.isPlaying()
+            lost_stream = unexpected and self._ours and self._url.startswith("soloist://")
             if (failed_open or lost_stream) and self._status in _ACTIVE and not self._released:
-                self._caf_deadline = 0
+                self._inputstream_deadline = 0
             elif self._ours and self._status in _ACTIVE:
                 self._send("pause")
             self._starting = self._ours = False

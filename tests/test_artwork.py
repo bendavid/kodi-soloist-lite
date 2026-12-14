@@ -147,7 +147,7 @@ def test_unrecognised_urls_never_reach_worker(pool, tmp_path, source):
 def test_first_cover_starts_immediately_and_is_ready_when_audio_opens(pool):
     job = Future()
     pool.submit.side_effect = [job]
-    p = player.Player("unix:///private/audio.caf", Mock())
+    p = player.Player("soloist://private/audio", Mock())
     p.updateInfoTag = Mock()
     p._item.setArt = Mock()
     p.on_track(_track(ORIGINAL))

@@ -6,6 +6,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = "service.soloist.lite"
 REPOSITORY = "repository.soloist.lite"
+INPUTSTREAM = "inputstream.soloist"
 
 
 def test_repository_and_packages_match_source():
@@ -13,9 +14,11 @@ def test_repository_and_packages_match_source():
     data = (repo / "addons.xml").read_bytes()
     assert hashlib.md5(data, usedforsecurity=False).hexdigest() == (repo / "addons.xml.md5").read_text().strip()
     index = ET.fromstring(data)
-    assert {a.get("id") for a in index} == {SERVICE, REPOSITORY, "tools.libatomic"}
+    assert {a.get("id") for a in index} == {SERVICE, REPOSITORY, "tools.libatomic", INPUTSTREAM}
     for addon in index:
         name = addon.get("id")
+        if name == INPUTSTREAM:
+            continue
         path = ROOT / name
         version = addon.get("version")
         with ZipFile(repo / name / f"{name}-{version}.zip") as package:
@@ -35,7 +38,8 @@ def test_repository_and_packages_match_source():
             assert (repo / name / asset.text).read_bytes() == (path / asset.text).read_bytes()
     service = index.find(f"./addon[@id='{SERVICE}']")
     deps = {d.get("addon"): d.get("optional") for d in service.findall("requires/import")}
-    assert deps == {"xbmc.python": None, "script.module.pil": "true", "tools.libatomic": "true"}
+    assert deps == {"xbmc.python": None, INPUTSTREAM: None, "script.module.pil": "true",
+                    "tools.libatomic": "true"}
     settings = ET.parse(ROOT / SERVICE / "resources/settings.xml")
     assert settings.find("./section").get("id") == SERVICE
     base = "https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/"
@@ -43,6 +47,35 @@ def test_repository_and_packages_match_source():
     assert repo_dir.findtext("info") == base + "addons.xml"
     assert repo_dir.findtext("checksum") == base + "addons.xml.md5"
     assert repo_dir.findtext("datadir") == base
+
+
+def test_native_packages_cover_every_kodi_abi_and_linux_cpu():
+    repo = ROOT / "repo"
+    addons = ET.parse(repo / "addons.xml").findall(f"./addon[@id='{INPUTSTREAM}']")
+    variants = set()
+    for addon in addons:
+        version = addon.get("version")
+        platform = addon.findtext("./extension/platform")
+        deps = {d.get("addon"): d.get("version") for d in addon.findall("requires/import")}
+        api = deps["kodi.binary.instance.inputstream"]
+        assert deps["kodi.binary.global.main"] == {"3.3.0": "2.0.2", "3.4.1": "2.0.4"}[api]
+        variants.add((platform, api))
+        with ZipFile(repo / INPUTSTREAM / f"{INPUTSTREAM}-{version}.zip") as package:
+            assert package.testzip() is None
+            manifest = ET.fromstring(package.read(f"{INPUTSTREAM}/addon.xml"))
+            ET.indent(manifest, level=1)
+            assert ET.tostring(manifest).strip() == ET.tostring(addon).strip()
+            ext = manifest.find("./extension[@point='kodi.inputstream']")
+            assert ext.findtext("protocols") == "soloist"
+            lib = package.read(f"{INPUTSTREAM}/{ext.get('library_linux')}")
+            assert lib[:4] == b"\x7fELF"
+            assert int.from_bytes(lib[18:20], "little") == {
+                "linux-x86_64": 62, "linux-armv7": 40, "linux-aarch64": 183,
+            }[platform]
+            assert b"ADDON_Create" in lib and api.encode() in lib
+            for source in ["native/soloist.cpp", "scripts/build-native.sh", "LICENSE"]:
+                assert package.read(f"{INPUTSTREAM}/{source}") == (ROOT / source).read_bytes()
+    assert len(variants) == len(addons) == 6
 
 
 def test_initial_volume_offers_automatic_and_all_existing_percentages():

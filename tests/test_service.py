@@ -134,13 +134,13 @@ def test_offer_optional_helper_only_when_absent(monkeypatch):
     assert len(commands) == 1
 
 
-def test_only_local_playback_opens_audio_and_rate_changes_reopen_once():
+def test_only_local_playback_opens_audio_and_rtp_rate_changes_reopen_once():
     s = service.Session.__new__(service.Session)
     s.send = Mock()
     s._events = queue.SimpleQueue()
     s._device = device.Device()
     s._player = Mock()
-    s._player.caf_failed.return_value = False
+    s._player.inputstream_failed.return_value = False
     s._sink = Mock()
     s._sink.rate = None
     s._status = "idle"
@@ -163,6 +163,12 @@ def test_only_local_playback_opens_audio_and_rate_changes_reopen_once():
     s._player.on_track.assert_called_once_with(None, active=False)
     s._events.put({"type": "device_changed", "is_active": True})
     s.tick()
+    s.send.assert_called_once_with("get_queue", limit=1)
+    s._sink.poll.assert_called_once_with(s.send)
+    sync = {"type": "position_sync", "position": {"position_ms": 1234, "speed": 1}}
+    s._events.put(sync)
+    s.tick()
+    s._sink.timeline.update.assert_called_with(sync, "playing")
     s.send.assert_called_once_with("get_queue", limit=1)
     upcoming = [{"item": {"uri": "spotify:track:next"}}]
     s._events.put({"type": "queue_changed", "upcoming": upcoming})
@@ -192,7 +198,7 @@ def test_only_local_playback_opens_audio_and_rate_changes_reopen_once():
     assert s._sink.stop.call_count == 2
 
 
-def test_caf_failure_restarts_kodi_from_the_new_url_on_the_service_thread():
+def test_inputstream_failure_restarts_kodi_from_the_new_url_on_the_service_thread():
     s = service.Session.__new__(service.Session)
     s._events = queue.SimpleQueue()
     s._status = "playing"
@@ -201,16 +207,16 @@ def test_caf_failure_restarts_kodi_from_the_new_url_on_the_service_thread():
     s._sink = Mock(rate=48000, url="soloist.sdp")
     s._sink.refresh.side_effect = [True, False]
     commands = []
-    s._player = service.player.Player("unix:///tmp/soloist-example/audio.caf", commands.append)
+    s._player = service.player.Player("soloist://soloist-example/audio", commands.append)
     s._player.on_status("playing")
     s._player.onPlayBackStopped()
     assert len(s._player.started) == 1
     s.tick()
-    assert s._sink.refresh.call_args.kwargs["caf_failed"]
+    assert s._sink.refresh.call_args.kwargs["inputstream_failed"]
     s._sink.finish_switch.assert_called_once()
     s.tick()
-    assert not s._sink.refresh.call_args.kwargs["caf_failed"]
-    assert s._player.started == ["unix:///tmp/soloist-example/audio.caf", "soloist.sdp"]
+    assert not s._sink.refresh.call_args.kwargs["inputstream_failed"]
+    assert s._player.started == ["soloist://soloist-example/audio", "soloist.sdp"]
     assert not commands
 
 

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="{version}">
+  <requires>
+    <import addon="kodi.binary.global.main" version="{main}"/>
+    <import addon="kodi.binary.instance.inputstream" version="{api}"/>
+  </requires>
+  <extension point="kodi.inputstream" library_linux="inputstream.soloist.so">
+    <protocols>soloist</protocols>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Native float audio input for Soloist Lite</summary>
+    <summary lang="de_DE">Native Float-Audioeingabe für Soloist Lite</summary>
+    <description lang="en_GB">Plays the private Soloist Lite audio stream with track timing, seeking and sample rate changes.</description>
+    <description lang="de_DE">Spielt den privaten Audiostream von Soloist Lite mit Titelzeit, Suchlauf und Wechsel der Abtastrate ab.</description>
+    <platform>{platform}</platform>
+    <source>https://github.com/bendavid/kodi-soloist-lite/tree/main/native</source>
+    <license>GPL-2.0-only</license>
+  </extension>
+</addon>

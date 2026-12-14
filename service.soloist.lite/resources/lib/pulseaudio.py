@@ -10,8 +10,8 @@ import threading
 import time
 from pathlib import Path
 
-import caf
 import capture
+import pcm
 import rtp
 import utils
 import xbmc
@@ -207,7 +207,7 @@ def sdp(address, port, rate, bits, payload):
 class AudioSink:
     """Keep the named input alive across changes so audio never escapes to HDMI."""
 
-    def __init__(self, port, sdp_path, fixed_rate=0, high_precision=True, prefer_caf=True):
+    def __init__(self, port, sdp_path, fixed_rate=0, high_precision=True, prefer_inputstream=True):
         self._sdp_path = Path(sdp_path)
         self.url = str(self._sdp_path)
         self.endpoint = ("127.0.0.1", port)
@@ -218,7 +218,8 @@ class AudioSink:
         self._sinks = {}
         self._sender = self._module = self._sap = None
         self._high_precision = high_precision
-        self._use_caf = high_precision and prefer_caf
+        self.timeline = pcm.Timeline()
+        self._use_inputstream = high_precision and prefer_inputstream
         self._retired = None
         self._reported = None
         info = json.loads(_pactl("-f", "json", "info", quiet=True) or "{}")
@@ -269,16 +270,16 @@ class AudioSink:
 
     def _start(self, name, rate):
         monitor = f"{name}.monitor"
-        if self._use_caf:
+        if self._use_inputstream:
             try:
-                self._sender = caf.Sender(monitor, rate, force_rate=self.pipewire)
+                self._sender = pcm.Sender(monitor, rate, self.timeline, force_rate=self.pipewire)
             except OSError as e:
-                utils.log(f"Cannot start CAF ({e}), trying RTP", xbmc.LOGWARNING)
-                self._use_caf = False
+                utils.log(f"Cannot start InputStream ({e}), trying RTP", xbmc.LOGWARNING)
+                self._use_inputstream = False
             else:
                 self.url = self._sender.url
                 self.rate = rate
-                utils.log(f"Kodi input: float32, stereo, {rate} Hz, CAF over Unix socket")
+                utils.log(f"Kodi input: float32, stereo, {rate} Hz, inputstream.soloist")
                 return
 
         self.url = str(self._sdp_path)
@@ -322,9 +323,9 @@ class AudioSink:
             if ours and source != name + ".monitor":
                 _pactl("move-source-output", str(output["index"]), name + ".monitor")
 
-    def refresh(self, force=False, wait_for_input=False, caf_failed=False):
+    def refresh(self, force=False, wait_for_input=False, inputstream_failed=False):
         """Return True when Kodi must open a new description, including the first one."""
-        failed = (caf_failed and self._use_caf) or (
+        failed = (inputstream_failed and self._use_inputstream) or (
             self._sender is not None and not self._sender.thread.is_alive()
         )
         if not (failed or force or self._watch.dirty.is_set() or self.rate is None):
@@ -349,13 +350,23 @@ class AudioSink:
         if self.rate == rate and not failed:
             self._ensure_monitor(name)
             return False
-        if self._use_caf:
+        if self._use_inputstream:
+            if self._sender and not failed:
+                try:
+                    self._sender.switch(f"{name}.monitor", rate)
+                except OSError as e:
+                    utils.log(f"Cannot switch capture rate ({e})", xbmc.LOGWARNING)
+                    failed = True
+                else:
+                    self.rate = rate
+                    utils.log(f"InputStream rate changed to {rate} Hz")
+                    return False
             # A closed socket signals EOF. Keep the old stream alive until Kodi
             # has been asked to stop it, or its end callback can pause Soloist.
             self._retired, self._sender = self._sender, None
             if failed:
-                utils.log("CAF playback failed, trying RTP", xbmc.LOGWARNING)
-                self._use_caf = False
+                utils.log("InputStream playback failed, trying RTP", xbmc.LOGWARNING)
+                self._use_inputstream = False
         else:
             self.stop()
             if failed:
@@ -363,6 +374,10 @@ class AudioSink:
                 self._high_precision = False
         self._start(name, rate)
         return True
+
+    def poll(self, send):
+        if self._use_inputstream and self._sender:
+            self._sender.poll(xbmc.getCondVisibility("Player.Caching"), send)
 
     def finish_switch(self):
         if self._retired:

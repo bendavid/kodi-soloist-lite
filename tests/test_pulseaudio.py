@@ -5,8 +5,8 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import caf
 import capture
+import pcm
 import pulseaudio as pa
 import pytest
 import rtp
@@ -60,8 +60,8 @@ def pactl(monkeypatch):
     return controller
 
 
-def make_sink(tmp_path, fixed_rate=0, high_precision=False, prefer_caf=True):
-    sink = pa.AudioSink(23433, tmp_path / "soloist.sdp", fixed_rate, high_precision, prefer_caf)
+def make_sink(tmp_path, fixed_rate=0, high_precision=False, prefer_inputstream=True):
+    sink = pa.AudioSink(23433, tmp_path / "soloist.sdp", fixed_rate, high_precision, prefer_inputstream)
     sink.pid = 1337
     return sink
 
@@ -105,28 +105,26 @@ def test_pipewire_reuses_one_adaptive_node_without_kodi_rescans(pactl, tmp_path,
         return True
 
     monkeypatch.setattr(pa, "_pw_cli", pw_cli)
-    captures = [Mock(url=f"unix:///tmp/{n}/audio.caf") for n in range(3)]
-    launch = Mock(side_effect=captures)
-    monkeypatch.setattr(caf, "Sender", launch)
+    sender = Mock(url="soloist://private/audio")
+    launch = Mock(return_value=sender)
+    monkeypatch.setattr(pcm, "Sender", launch)
     sink = make_sink(tmp_path, high_precision=True)
     assert destroyed == ["soloist_lite_32000"]
     assert sink.refresh()
-    launch.assert_called_once_with("soloist_lite.monitor", 44100, force_rate=True)
-    for i, rate in enumerate((48000, 44100), start=1):
+    for rate in (48000, 44100):
         pactl.lists["sink-inputs"] = [spotify(rate)]
         sink._watch.dirty.set()
-        assert sink.refresh()
-        assert sink.rate == rate and sink.url == captures[i].url
-        launch.assert_called_with("soloist_lite.monitor", rate, force_rate=True)
-        captures[i - 1].close.assert_not_called()
-        sink.finish_switch()
-        captures[i - 1].close.assert_called_once()
+        assert not sink.refresh()
+        assert sink.rate == rate and sink.url == sender.url
+        sender.switch.assert_called_with("soloist_lite.monitor", rate)
+        sender.close.assert_not_called()
         assert not sink.refresh(force=True)
-    assert launch.call_count == 3
+    launch.assert_called_once_with("soloist_lite.monitor", 44100, sink.timeline, force_rate=True)
+    assert sender.switch.call_count == 2
     assert not pactl.moves
     assert created == [pa.SINK]
     sink.close()
-    captures[-1].close.assert_called_once()
+    sender.close.assert_called_once()
     assert destroyed == ["soloist_lite_32000", pa.SINK]
     assert not pactl.loaded and not pactl.unloaded
 
@@ -138,14 +136,14 @@ def test_pipewire_fixed_rate_ignores_input_changes(pactl, tmp_path, monkeypatch,
     command = Mock(return_value=True)
     monkeypatch.setattr(pa, "_pw_cli", command)
     monkeypatch.setattr(pa, "_private_nodes", Mock(side_effect=[set(), {pa.SINK}, {pa.SINK}]))
-    launch = Mock(return_value=Mock(url="unix:///tmp/audio.caf"))
-    monkeypatch.setattr(caf, "Sender", launch)
+    launch = Mock(return_value=Mock(url="soloist://tmp/audio"))
+    monkeypatch.setattr(pcm, "Sender", launch)
     sink = make_sink(tmp_path, fixed_rate=rate, high_precision=True)
     assert f"audio.rate={rate}" in command.call_args.args[2].split()
     assert sink.refresh()
     pactl.lists["sink-inputs"] = [spotify(48000)]
     assert not sink.refresh(force=True)
-    launch.assert_called_once_with(pa.SINK + ".monitor", rate, force_rate=True)
+    launch.assert_called_once_with(pa.SINK + ".monitor", rate, sink.timeline, force_rate=True)
     assert not pactl.moves
     sink.close()
     command.assert_called_with("destroy", pa.SINK)
@@ -255,7 +253,7 @@ def test_pipewire_module_and_l24_follow_active_stream(pactl, tmp_path, monkeypat
     pactl.name = "PulseAudio (on PipeWire 1.6.12)"
     launch = Mock()
     monkeypatch.setattr(rtp, "Sender", launch)
-    sink = make_sink(tmp_path, high_precision=True, prefer_caf=False)
+    sink = make_sink(tmp_path, high_precision=True, prefer_inputstream=False)
     pactl.lists["sink-inputs"] = [
         spotify(44100), spotify(48000, index=22), dict(spotify(96000, index=23), corked=True)
     ]
@@ -292,7 +290,7 @@ def test_wait_for_first_input_no_churn_on_missing_or_broken_query(pactl, tmp_pat
 def test_l24_and_fallback_on_failed_recorder(pactl, tmp_path, monkeypatch):
     sender = SimpleNamespace(thread=SimpleNamespace(is_alive=lambda: False), close=lambda: None)
     monkeypatch.setattr(rtp, "Sender", Mock(return_value=sender))
-    sink = make_sink(tmp_path, high_precision=True, prefer_caf=False)
+    sink = make_sink(tmp_path, high_precision=True, prefer_inputstream=False)
     assert sink.refresh()
     path = tmp_path / "soloist.sdp"
     assert b"127 L24/44100/2" in path.read_bytes()
@@ -300,47 +298,48 @@ def test_l24_and_fallback_on_failed_recorder(pactl, tmp_path, monkeypatch):
     assert b"10 L16/44100/2" in path.read_bytes()
 
 
-def test_default_caf_rate_switch_keeps_old_socket_until_kodi_stops(pactl, tmp_path, monkeypatch):
-    first = Mock(url="unix:///tmp/first/audio.caf")
-    second = Mock(url="unix:///tmp/second/audio.caf")
-    launch = Mock(side_effect=[first, second])
-    monkeypatch.setattr(caf, "Sender", launch)
+def test_default_inputstream_changes_pulse_monitor_in_place(pactl, tmp_path, monkeypatch):
+    sender = Mock(url="soloist://first/audio")
+    launch = Mock(return_value=sender)
+    monkeypatch.setattr(pcm, "Sender", launch)
     sink = pa.AudioSink(23433, tmp_path / "soloist.sdp")
     assert sink.refresh()
-    launch.assert_called_once_with(pa.SINK + ".monitor", 44100, force_rate=False)
-    assert sink.url == first.url
+    launch.assert_called_once_with(pa.SINK + ".monitor", 44100, sink.timeline, force_rate=False)
     assert not sink.refresh(force=True)
     pactl.lists["sink-inputs"] = [spotify(96000)]
-    assert sink.refresh(force=True)
-    assert launch.call_args.args == (pa.SINK + "_96000.monitor", 96000)
-    assert sink.url == second.url
-    first.close.assert_not_called()
-    sink.finish_switch()
-    first.close.assert_called_once()
-    second.close.assert_not_called()
+    assert not sink.refresh(force=True)
+    sender.switch.assert_called_once_with(pa.SINK + "_96000.monitor", 96000)
+    assert sink.url == sender.url
+    sender.close.assert_not_called()
     assert not (tmp_path / "soloist.sdp").exists()
     assert all(args[1] == "module-null-sink" for args in pactl.loaded)
     sink.close()
-    second.close.assert_called_once()
+    sender.close.assert_called_once()
 
 
-@pytest.mark.parametrize("failure", ["bind", "kodi", "capture"])
-def test_caf_failure_switches_to_l24_and_stays_there(pactl, tmp_path, monkeypatch, failure):
-    sender = Mock(url="unix:///tmp/test/audio.caf")
+@pytest.mark.parametrize("failure", ["bind", "kodi", "capture", "switch"])
+def test_inputstream_failure_switches_to_l24_and_stays_there(pactl, tmp_path, monkeypatch, failure):
+    sender = Mock(url="soloist://test/audio")
     sender.thread.is_alive.return_value = failure != "capture"
     launch = Mock(return_value=sender, side_effect=OSError if failure == "bind" else None)
     fallback = Mock()
-    monkeypatch.setattr(caf, "Sender", launch)
+    monkeypatch.setattr(pcm, "Sender", launch)
     monkeypatch.setattr(rtp, "Sender", fallback)
     sink = make_sink(tmp_path, high_precision=True)
     assert sink.refresh()
+    if failure == "switch":
+        sender.switch.side_effect = OSError
+        pactl.lists["sink-inputs"] = [spotify(48000)]
+        sink._watch.dirty.set()
     if failure != "bind":
-        assert sink.refresh(caf_failed=failure == "kodi")
+        assert sink.refresh(inputstream_failed=failure == "kodi")
+        sender.close.assert_not_called()
         sink.finish_switch()
         sender.close.assert_called_once()
     assert sink.url == str(tmp_path / "soloist.sdp")
-    assert b"127 L24/44100/2" in (tmp_path / "soloist.sdp").read_bytes()
-    assert not sink.refresh(caf_failed=True)
+    expected = 48000 if failure == "switch" else 44100
+    assert f"127 L24/{expected}/2" in (tmp_path / "soloist.sdp").read_text()
+    assert not sink.refresh(inputstream_failed=True)
     sink.stop()
     assert sink.refresh()
     launch.assert_called_once()

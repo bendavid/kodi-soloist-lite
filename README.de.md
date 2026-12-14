@@ -27,19 +27,22 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    herunter. Aktiviere in Kodi **Einstellungen → System → Addons → Unbekannte
    Quellen** und wähle die Datei unter **Addons → Aus ZIP-Datei installieren**.
 4. Installiere **Aus Repository installieren → Soloist Lite Repository →
-   Dienste → Soloist Lite**. Kodi kann das Add-on dann automatisch aktualisieren.
+   Dienste → Soloist Lite**. Kodi installiert **Soloist Lite InputStream**
+   passend zur CPU und Kodi-Version als Abhängigkeit und aktualisiert beide Add-ons.
 5. Öffne **Programm-Addons → Soloist Lite → Soloist-API-Key eingeben**. Nach
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.5.1.zip).
+Installiere bei einer manuellen Installation zuerst die [passende InputStream-ZIP-Datei](native/README.md#downloads)
+und dann die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.6.0.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
 ## Voraussetzungen
 
-- Getestet unter Linux mit Kodi 21 Omega und Python 3.11. Im Kodi-Profil
-  muss die Ausführung heruntergeladener Programme erlaubt sein.
+- Linux mit Kodi 21 Omega oder Kodi 22 Piers. Die Wiedergabe wurde mit Kodi
+  21.3 auf x86-64 getestet. Das Kodi-Profil muss die Ausführung
+  heruntergeladener Programme erlauben.
 - x86-64, ARM64 oder ARMv7 Hard-Float mit glibc. Die für diese Version
   geprüften Linux-Builds von Soloist benötigen mindestens glibc 2.38.
   Die Anforderungen können sich mit neuen Builds ändern.
@@ -118,8 +121,8 @@ schickt. Das Add-on reagiert auf Änderungen der Audiostreams und liest das
 Format über `pactl` aus. Die Abtastrate wird unabhängig von den
 Diagnosemeldungen von Soloist ermittelt. Wenn Soloist die Abtastrate bereits
 geändert hat, ist die ursprüngliche Rate hier nicht mehr verfügbar. Bei einem
-Wechsel öffnet Kodi den Stream mit der neuen Abtastrate erneut.
-Dabei kann eine kurze Pause entstehen.
+Wechsel konfiguriert Kodi den Audiodecoder neu. Die Wiedergabesitzung
+bleibt geöffnet. Dabei kann eine kurze Pause entstehen.
 
 Unter PipeWire bleibt bei einem Wechsel der Abtastrate derselbe virtuelle
 Ausgang (`soloist_lite`) aktiv. Im automatischen Modus fordert Soloist mit
@@ -131,26 +134,27 @@ verbundenen Graphen. Die globalen Einstellungen des Audioservers bleiben
 unverändert. Ein eigenständiger PulseAudio-Server verwendet weiterhin einen
 eigenen Ausgang pro Abtastrate.
 
-Standardmäßig liest Soloist Lite das Stereosignal am virtuellen Ausgang mit
-**32-Bit-Gleitkommapräzision** aus und überträgt es im Core Audio Format
-(CAF) an Kodi. Der integrierte FFmpeg-Player liest die Daten über einen
-privaten Unix-Socket in einem temporären Verzeichnis unter `/tmp`. Die
-Übertragung erfordert weder eine Umwandlung in Ganzzahlen noch einen
-Netzwerkport. Beim Schließen des Streams entfernt der Dienst den Socket.
-Kodi öffnet den Socket einmal zur Formaterkennung und erneut zur Wiedergabe.
-Das Add-on hält für den Start 100 ms des Audiosignals bereit. Auch Kodi
-puffert Audio. Deshalb kann der nächste Titel schon angezeigt werden, bevor
-er zu hören ist. Soloist Lite kennzeichnet den CAF-Stream als Livestream.
-So kann Kodi nach einer kurzen Unterbrechung weiterspielen, ohne den
-gesamten Audiopuffer von acht Sekunden neu zu füllen.
+Standardmäßig überträgt Soloist Lite das Stereosignal mit
+**32-Bit-Gleitkommapräzision** über einen privaten Unix-Socket direkt
+an `inputstream.soloist`. Das native Add-on puffert beim Start etwa
+250 ms. Kodi puffert zusätzlich. Daher kann der nächste Titel schon
+angezeigt werden, bevor er zu hören ist. Bei einem längeren Aussetzer
+verwendet das Add-on für den Rest der Wiedergabe den Livestream-Puffer.
 
-Kann Kodi den Socket nicht öffnen oder CAF nicht abspielen, wechselt der
-Dienst für den Rest der Sitzung auf **24-Bit-RTP** über localhost. Fehlt
-das Aufnahmeprogramm oder schlagen beide Aufnahmeversuche fehl, sendet
-der Audioserver **16-Bit-RTP**. Unter **Erweitert** kannst du diese Modi
-auch direkt auswählen.
+Die Zeitanzeige folgt der Position und Titeldauer von Soloist. Beim
+Spulen in Kodi sendet das Add-on die neue Position an Soloist. Beim
+Spulen oder Titelwechsel in Spotify wird die Zeitanzeige in Kodi direkt
+aktualisiert. Während einer Pause verwirft der Dienst die aufgenommenen
+Daten, damit sich keine Stille im Puffer ansammelt.
 
-- Deaktiviere **32-Bit-Float-CAF bevorzugen** für 24-Bit-RTP.
+Schlägt die native Wiedergabe fehl, wechselt der Dienst für den Rest der
+Sitzung auf **24-Bit-RTP** über localhost. Bei RTP öffnet Kodi den Player
+bei einem Wechsel der Abtastrate neu. Spulen in Kodi ist dann nicht möglich.
+Fehlt das Aufnahmeprogramm oder schlagen beide Aufnahmeversuche fehl,
+sendet der Audioserver **16-Bit-RTP**. Unter **Erweitert** kannst du
+diese Modi auch direkt auswählen.
+
+- Deaktiviere **32-Bit-Float-InputStream bevorzugen** für 24-Bit-RTP.
 - Deaktiviere **Audio mit hoher Präzision verwenden** für 16-Bit-RTP.
   Eine bestehende Auswahl von 16 Bit bleibt beim Update erhalten.
 
@@ -191,10 +195,10 @@ Kodi-Benutzer. Vergleiche während der Wiedergabe die Einträge `Soloist input`
 und `Kodi input` für Abtastrate und Sampleformat.
 
 WebSocket (24879) und optionales RTP (23433) verwenden localhost. Bei
-CAF-Wiedergabe bleibt der RTP-Port ungenutzt. Stelle für
+nativer Wiedergabe bleibt der RTP-Port ungenutzt. Stelle für
 [PartyQueue](https://github.com/willheisenberg/KodiMediaBot) den Absenderfilter
 auf `service.soloist.lite` um. Erkennt ein Client die Wiedergabe an
-`soloist.sdp` oder am RTP-Port, deaktiviere **32-Bit-Float-CAF bevorzugen**.
+`soloist.sdp` oder am RTP-Port, deaktiviere **32-Bit-Float-InputStream bevorzugen**.
 Das Add-on sendet vor der Wiedergabe `Other.soloist_takeover` und akzeptiert
 `soloist_release` über `JSONRPC.NotifyAll`. Der aufrufende Client stoppt oder
 ersetzt anschließend den Stream in Kodi. Der Spotify-Benutzername steht
@@ -202,7 +206,10 @@ unter `Window(Home).Property(soloist.user)` zur Verfügung.
 
 ## Entwicklung
 
-Die Tests benötigen pytest und Pillow. Für die Paketskripte reicht Python.
+Die Tests benötigen pytest und Pillow. Bei Änderungen am Python-Code
+verwenden die Paketskripte die Bibliotheken aus den veröffentlichten
+ZIP-Dateien. Nach Änderungen am nativen Code müssen die
+[Bibliotheken neu gebaut werden](native/README.md#building).
 
 ```sh
 ./scripts/build-zip.sh    # einzelne ZIP-Dateien in dist/

@@ -24,19 +24,21 @@ Kodi runs as root**, with access to the same files and devices.
    In Kodi, enable **Settings → System → Add-ons → Unknown sources** and select
    **Add-ons → Install from zip file**. Choose the downloaded ZIP.
 4. Open **Install from repository → Soloist Lite Repository → Services → Soloist Lite**
-   and install it. This enables updates through Kodi.
+   and install it. Kodi installs **Soloist Lite InputStream** for your CPU and
+   Kodi version as a required dependency and keeps both add-ons up to date.
 5. Open **Program add-ons → Soloist Lite → Enter Soloist API key**. Enter the key
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.5.1.zip).
+For a manual installation, install the [matching InputStream ZIP](native/README.md#downloads)
+first, then the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.6.0.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
 ## Requirements
 
-- Linux with Kodi 21 Omega and Python 3.11 is the tested baseline. The Kodi
-  profile must allow execution of downloaded programs.
+- Linux with Kodi 21 Omega or Kodi 22 Piers. Playback was tested with Kodi
+  21.3 on x86-64. The Kodi profile must allow execution of downloaded programs.
 - x86-64, ARM64 or ARMv7 hard-float userspace with glibc. The Linux Soloist
   builds checked for this release require glibc 2.38 or newer. Library
   requirements can change with upstream builds.
@@ -106,8 +108,9 @@ animation or slideshow to see the entire cover.
 **Automatic** follows the PCM rate that Soloist sends to the sound server.
 The add-on watches audio stream events and reads the client's sample format via
 `pactl`. It never infers the rate from Soloist's diagnostic messages. If Soloist
-already resampled a track, the original rate is unavailable here. When a rate
-changes, Kodi reopens the stream at the new rate. This can cause a brief gap.
+already resampled a track, the original rate is unavailable here. The native
+InputStream tells Kodi to reconfigure its audio decoder when the rate changes.
+The playback session stays open, though the rate change can cause a short gap.
 
 On PipeWire, one virtual sink (`soloist_lite`) stays connected across rate
 changes. In Automatic mode, Soloist requests its own stream rate for the
@@ -117,23 +120,24 @@ when PipeWire honours the request. Fixed mode requests the selected rate.
 These requests apply to the connected graph and leave the server-wide clock
 settings unchanged. Standalone PulseAudio keeps a separate sink for each rate.
 
-By default, Soloist Lite captures **32-bit floating-point stereo** from the
-private sink and sends it to Kodi in Core Audio Format (CAF). Kodi's built-in
-FFmpeg input reads a private Unix socket in a temporary directory under
-`/tmp`. This preserves the monitor's float samples without an integer conversion
-or a network port for audio. The service removes the socket when the stream closes.
-Kodi opens the socket once to identify the format and again for playback.
-The add-on keeps 100 ms of audio for startup. Kodi also buffers audio, so
-Now Playing can show the next track before you hear it. Soloist Lite marks
-CAF as a live stream so Kodi can resume after a brief interruption without
-waiting for its full eight-second audio queue to refill.
+By default, Soloist Lite sends **32-bit floating-point stereo** from the
+private sink directly to `inputstream.soloist` over a private Linux Unix
+socket. The native add-on buffers about 250 ms at startup. Kodi adds some
+buffering of its own, so the track details can change before the sound does.
+If Kodi stalls, the add-on switches to live buffering for the rest of playback.
 
-If Kodi cannot open the socket or play CAF, the service retries with **24-bit
-RTP** on localhost for the rest of the session. If the recorder is unavailable
-or both capture attempts fail, the audio server sends **16-bit RTP** instead.
-You can also choose either compatibility mode under **Advanced**.
+The seek bar follows Soloist's position and track duration. Seeking in Kodi
+sends a seek request to Soloist. Skips and seeks in Spotify update the Kodi
+clock directly, avoiding a second seek. The service drains the monitor while
+paused so a long pause does not queue a matching length of silence.
 
-- Turn off **Prefer 32-bit float CAF** to use 24-bit RTP directly.
+If native playback fails, the service retries with **24-bit RTP** on
+localhost for the rest of the session. RTP reopens the player on rate changes
+and has no seek bar. If the recorder is unavailable or both capture attempts
+fail, the audio server sends **16-bit RTP**. You can also choose either
+compatibility mode under **Advanced**.
+
+- Turn off **Prefer 32-bit float InputStream** to use 24-bit RTP directly.
 - Turn off **Use high precision audio** to use 16-bit RTP. An existing
   preference for 16-bit audio is preserved on upgrade.
 
@@ -167,10 +171,10 @@ limit defaults to 500 MB. If startup fails, look for `service.soloist.lite:` in
 `Soloist input` and `Kodi input` in the log to check the rate and sample format.
 
 The control WebSocket (24879) and optional RTP transport (23433) use localhost.
-The RTP port is unused during CAF playback. For
+The RTP port is unused during native playback. For
 [PartyQueue](https://github.com/willheisenberg/KodiMediaBot) integrations,
 update any sender filter to `service.soloist.lite`. If a client identifies
-playback by `soloist.sdp` or the RTP port, turn off **Prefer 32-bit float CAF**.
+playback by `soloist.sdp` or the RTP port, turn off **Prefer 32-bit float InputStream**.
 The add-on sends `Other.soloist_takeover` before starting Kodi playback and
 accepts a `soloist_release` message via `JSONRPC.NotifyAll`. The client then
 stops or replaces Kodi's stream. The current Spotify username remains available
@@ -178,7 +182,9 @@ as `Window(Home).Property(soloist.user)`.
 
 ## Development
 
-The tests use pytest and Pillow. The package scripts only need Python.
+The tests use pytest and Pillow. For Python-only changes, the package scripts
+reuse the native libraries from the published ZIPs. After changing the native
+code, [rebuild the libraries](native/README.md#building) before packaging.
 
 ```sh
 ./scripts/build-zip.sh    # standalone ZIPs in dist/

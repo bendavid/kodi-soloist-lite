@@ -64,7 +64,7 @@ class Session:
         self._sink = pulseaudio.AudioSink(
             _port("rtp_port"), profile / "soloist.sdp", rate,
             high_precision=utils.get_bool("high_precision"),
-            prefer_caf=utils.get_bool("prefer_caf"),
+            prefer_inputstream=utils.get_bool("prefer_inputstream"),
         )
         try:
             self._player = player.Player(self._sink.url, self.send)
@@ -150,9 +150,9 @@ class Session:
             if force:
                 self._next_check = now + _ROUTING_CHECK_SECONDS
             previous = self._sink.rate
-            retry = self._player.caf_failed()
+            retry = self._player.inputstream_failed()
             changed = self._sink.refresh(
-                force=force, wait_for_input=now - self._start_time < 0.5, caf_failed=retry,
+                force=force, wait_for_input=now - self._start_time < 0.5, inputstream_failed=retry,
             )
             if changed:
                 self._player.set_source(self._sink.url)
@@ -165,6 +165,8 @@ class Session:
             if changed:
                 self._sink.finish_switch()
             self._player.refresh_artwork()
+        if self._status in ("playing", "buffering", "paused"):
+            self._sink.poll(self.send)
         return self._client.process.poll()
 
     def _dispatch(self, message):
@@ -173,6 +175,7 @@ class Session:
             utils.debug(f"<- {kind} {message.get('status') or message.get('is_active') or ''}")
         # Another device playing on the account is no playback of ours.
         status = self._device.update(message)
+        self._sink.timeline.update(message, status)
         if kind == "auth_state":
             if message.get("logged_in"):
                 self.send("get_state")
