@@ -30,8 +30,9 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, install the [matching InputStream ZIP](native/README.md#downloads)
-first, then the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.6.0.zip).
+For a manual install or upgrade, install **both** add-ons. Install the
+[matching InputStream 1.1 ZIP](native/README.md#downloads)
+first, then the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.7.0.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -47,9 +48,8 @@ Choose **Retry startup** in the program add-on after fixing a dependency.
   `pw-cli` installed so Soloist Lite can create its private sink without
   triggering a device rescan in Kodi 21. On PulseAudio or when native node
   creation is unavailable, the add-on uses `module-null-sink`.
-  Install `parec` or `pacat` for 32-bit float or 24-bit audio. Many distributions
-  package these tools in `pulseaudio-utils`. The 16-bit fallback requires
-  `module-rtp-send`.
+  Audio capture requires `parec` or `pacat`. Many distributions package
+  these tools in `pulseaudio-utils`.
 - A working `libatomic.so.1` if required by Soloist. The Linux loader checks
   the host first. If necessary Kodi offers to install [tools.libatomic](tools.libatomic/README.md).
   Only Soloist receives the extra library directory. The helper leaves system
@@ -120,26 +120,25 @@ when PipeWire honours the request. Fixed mode requests the selected rate.
 These requests apply to the connected graph and leave the server-wide clock
 settings unchanged. Standalone PulseAudio keeps a separate sink for each rate.
 
-By default, Soloist Lite sends **32-bit floating-point stereo** from the
-private sink directly to `inputstream.soloist` over a private Linux Unix
-socket. The native add-on buffers about 250 ms at startup. Kodi adds some
-buffering of its own, so the track details can change before the sound does.
-If Kodi stalls, the add-on switches to live buffering for the rest of playback.
+Soloist Lite sends **32-bit floating-point stereo** from the private sink to
+`inputstream.soloist` over a private Unix socket. The native add-on buffers
+about 200 ms at startup. Kodi adds buffering of its own, so track details
+can change before the sound does.
 
 The seek bar follows Soloist's position and track duration. Seeking in Kodi
 sends a seek request to Soloist. Skips and seeks in Spotify update the Kodi
-clock directly, avoiding a second seek. The service drains the monitor while
-paused so a long pause does not queue a matching length of silence.
+clock directly, avoiding a second seek.
 
-If native playback fails, the service retries with **24-bit RTP** on
-localhost for the rest of the session. RTP reopens the player on rate changes
-and has no seek bar. If the recorder is unavailable or both capture attempts
-fail, the audio server sends **16-bit RTP**. You can also choose either
-compatibility mode under **Advanced**.
+On pause the service can pass through up to 200 ms of audio still in flight,
+then drains the monitor. Repeated pauses share that allowance. A change of
+sample rate can use the remaining allowance for silence while capture restarts.
+The service also compensates for up to 100 ms of missing audio per rate change.
+Same-rate track changes add no silence. A sustained stall can still trigger
+Kodi's larger live buffer for the rest of the playback session.
 
-- Turn off **Prefer 32-bit float InputStream** to use 24-bit RTP directly.
-- Turn off **Use high precision audio** to use 16-bit RTP. An existing
-  preference for 16-bit audio is preserved on upgrade.
+If capture or InputStream fails, the service pauses Spotify and shows an
+error. Check that Soloist Lite InputStream is enabled and that `parec` or
+`pacat` is installed. Press Play in Spotify to try again.
 
 The sound server, Kodi and the output device can still resample. Try **Best
 match** in Kodi's audio settings if the receiver supports rate changes. Fixed
@@ -170,11 +169,10 @@ limit defaults to 500 MB. If startup fails, look for `service.soloist.lite:` in
 `kodi.log`. Check `pactl -f json info` as Kodi's user. During playback compare
 `Soloist input` and `Kodi input` in the log to check the rate and sample format.
 
-The control WebSocket (24879) and optional RTP transport (23433) use localhost.
-The RTP port is unused during native playback. For
+The control WebSocket uses localhost on port 24879 by default. For
 [PartyQueue](https://github.com/willheisenberg/KodiMediaBot) integrations,
-update any sender filter to `service.soloist.lite`. If a client identifies
-playback by `soloist.sdp` or the RTP port, turn off **Prefer 32-bit float InputStream**.
+use `service.soloist.lite` as the sender filter. Clients checking Kodi's
+playing file can identify Soloist Lite by the `soloist://` prefix.
 The add-on sends `Other.soloist_takeover` before starting Kodi playback and
 accepts a `soloist_release` message via `JSONRPC.NotifyAll`. The client then
 stops or replaces Kodi's stream. The current Spotify username remains available
@@ -197,7 +195,7 @@ To publish an update, bump the relevant `addon.xml` version, rebuild the feed
 and commit `repo/` with the source on `main`. Tests check the packages against
 the source and the helper binaries against their recorded hashes.
 
-The add-on is [GPL-2.0-only](LICENSE). Its PulseAudio/RTP approach originated
+The add-on is [GPL-2.0-only](LICENSE). Its PulseAudio routing originated
 in [LibreELEC's librespot add-on](https://github.com/LibreELEC/LibreELEC.tv/tree/master/packages/addons/service/librespot).
 The separate [libatomic helper](tools.libatomic/README.md) includes its own
 license, GCC Runtime Library Exception and corresponding source instructions.

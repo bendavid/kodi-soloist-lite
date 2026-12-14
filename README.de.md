@@ -33,8 +33,9 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Installiere bei einer manuellen Installation zuerst die [passende InputStream-ZIP-Datei](native/README.md#downloads)
-und dann die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.6.0.zip).
+Installiere bei einer manuellen Installation oder einem Update **beide**
+Add-ons. Wähle zuerst die [passende ZIP-Datei für InputStream 1.1](native/README.md#downloads)
+und dann die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.7.0.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
@@ -51,9 +52,8 @@ Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
   unter PipeWire die interne Audioausgabe anlegen, ohne dass Kodi 21 die
   Ausgabegeräte neu einliest. Unter PulseAudio oder wenn das direkte Anlegen
   nicht möglich ist, verwendet das Add-on `module-null-sink`.
-  Für 32-Bit-Float oder 24 Bit muss `parec` oder `pacat` installiert sein.
-  Viele Distributionen liefern diese Programme im Paket `pulseaudio-utils`.
-  Für 16-Bit-RTP ist `module-rtp-send` erforderlich.
+  Die Aufnahme erfordert `parec` oder `pacat`. Viele Distributionen liefern
+  diese Programme im Paket `pulseaudio-utils`.
 - Falls Soloist `libatomic.so.1` benötigt, prüft der Linux-Loader zuerst
   die Systembibliotheken. Bei Bedarf bietet Kodi die Installation von
   [tools.libatomic](tools.libatomic/README.md) an. Nur Soloist erhält den
@@ -134,29 +134,29 @@ verbundenen Graphen. Die globalen Einstellungen des Audioservers bleiben
 unverändert. Ein eigenständiger PulseAudio-Server verwendet weiterhin einen
 eigenen Ausgang pro Abtastrate.
 
-Standardmäßig überträgt Soloist Lite das Stereosignal mit
-**32-Bit-Gleitkommapräzision** über einen privaten Unix-Socket direkt
-an `inputstream.soloist`. Das native Add-on puffert beim Start etwa
-250 ms. Kodi puffert zusätzlich. Daher kann der nächste Titel schon
-angezeigt werden, bevor er zu hören ist. Bei einem längeren Aussetzer
-verwendet das Add-on für den Rest der Wiedergabe den Livestream-Puffer.
+Soloist Lite überträgt das Stereosignal mit **32-Bit-Gleitkommapräzision**
+über einen privaten Unix-Socket an `inputstream.soloist`. Das native Add-on
+puffert beim Start etwa 200 ms. Kodi puffert zusätzlich. Daher kann der
+nächste Titel schon angezeigt werden, bevor er zu hören ist.
 
 Die Zeitanzeige folgt der Position und Titeldauer von Soloist. Beim
 Spulen in Kodi sendet das Add-on die neue Position an Soloist. Beim
 Spulen oder Titelwechsel in Spotify wird die Zeitanzeige in Kodi direkt
-aktualisiert. Während einer Pause verwirft der Dienst die aufgenommenen
-Daten, damit sich keine Stille im Puffer ansammelt.
+aktualisiert.
 
-Schlägt die native Wiedergabe fehl, wechselt der Dienst für den Rest der
-Sitzung auf **24-Bit-RTP** über localhost. Bei RTP öffnet Kodi den Player
-bei einem Wechsel der Abtastrate neu. Spulen in Kodi ist dann nicht möglich.
-Fehlt das Aufnahmeprogramm oder schlagen beide Aufnahmeversuche fehl,
-sendet der Audioserver **16-Bit-RTP**. Unter **Erweitert** kannst du
-diese Modi auch direkt auswählen.
+Beim Pausieren kann der Dienst noch bis zu 200 ms Audio weiterleiten.
+Danach verwirft er die aufgenommenen Daten. Diese Reserve gilt für alle
+Pausen einer Sitzung zusammen. Beim Wechsel der Abtastrate kann der Dienst
+die verbleibende Reserve mit Stille füllen und zusätzlich bis zu 100 ms
+fehlende Aufnahmezeit pro Wechsel überbrücken. Bei gleichbleibender
+Abtastrate fügt er beim Titelwechsel keine Stille ein. Nach einem längeren
+Aussetzer kann Kodi für den Rest der Sitzung den größeren Livestream-Puffer
+verwenden.
 
-- Deaktiviere **32-Bit-Float-InputStream bevorzugen** für 24-Bit-RTP.
-- Deaktiviere **Audio mit hoher Präzision verwenden** für 16-Bit-RTP.
-  Eine bestehende Auswahl von 16 Bit bleibt beim Update erhalten.
+Wenn die Aufnahme oder InputStream fehlschlägt, pausiert der Dienst Spotify
+und zeigt eine Fehlermeldung an. Prüfe, ob Soloist Lite InputStream aktiviert
+und `parec` oder `pacat` installiert ist. Starte die Wiedergabe in Spotify
+erneut.
 
 Audioserver, Kodi und Ausgabegerät können die Abtastrate weiterhin ändern.
 Wenn dein Receiver den Wechsel unterstützt, versuche in den Audioeinstellungen
@@ -194,11 +194,10 @@ Audio-Cache ist standardmäßig auf 500 MB begrenzt. Suche bei Problemen in
 Kodi-Benutzer. Vergleiche während der Wiedergabe die Einträge `Soloist input`
 und `Kodi input` für Abtastrate und Sampleformat.
 
-WebSocket (24879) und optionales RTP (23433) verwenden localhost. Bei
-nativer Wiedergabe bleibt der RTP-Port ungenutzt. Stelle für
-[PartyQueue](https://github.com/willheisenberg/KodiMediaBot) den Absenderfilter
-auf `service.soloist.lite` um. Erkennt ein Client die Wiedergabe an
-`soloist.sdp` oder am RTP-Port, deaktiviere **32-Bit-Float-InputStream bevorzugen**.
+Der WebSocket für die Steuerung verwendet localhost und standardmäßig Port
+24879. Stelle für [PartyQueue](https://github.com/willheisenberg/KodiMediaBot)
+den Absenderfilter auf `service.soloist.lite` ein. Andere Clients können die
+Wiedergabe in Kodi am Präfix `soloist://` erkennen.
 Das Add-on sendet vor der Wiedergabe `Other.soloist_takeover` und akzeptiert
 `soloist_release` über `JSONRPC.NotifyAll`. Der aufrufende Client stoppt oder
 ersetzt anschließend den Stream in Kodi. Der Spotify-Benutzername steht
@@ -224,6 +223,6 @@ veröffentlichen. Die Tests vergleichen die Pakete mit dem Quellcode und
 prüfen die Hashwerte der Bibliotheken.
 
 Das Add-on steht unter der [GPL-2.0-only](LICENSE). Die Weiterleitung über
-PulseAudio und RTP stammt aus dem [librespot-Add-on von LibreELEC](https://github.com/LibreELEC/LibreELEC.tv/tree/master/packages/addons/service/librespot).
+PulseAudio stammt aus dem [librespot-Add-on von LibreELEC](https://github.com/LibreELEC/LibreELEC.tv/tree/master/packages/addons/service/librespot).
 Das separate [libatomic-Add-on](tools.libatomic/README.md) enthält seine eigene
 Lizenz, die GCC Runtime Library Exception und Hinweise zum Quellcode.

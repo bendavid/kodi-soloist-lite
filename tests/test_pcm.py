@@ -45,8 +45,8 @@ def test_timeline_tracks_position_speed_pause_and_track_changes(monkeypatch):
 class Monitor:
     """Feed a real pipe on demand. Capture stops by closing its write end."""
 
-    def __init__(self, monitor, rate, sample_format, *, force_rate):
-        assert sample_format == "float32le" and force_rate
+    def __init__(self, monitor, rate, *, force_rate):
+        assert force_rate
         self.rate = rate
         read_fd, self.fd = os.pipe()
         self.stdout = os.fdopen(read_fd, "rb")
@@ -86,14 +86,24 @@ def connection(monkeypatch):
         assert not sender.thread.is_alive()
 
 
-def test_float_samples_and_rate_switch_on_one_connection(connection):
+def test_float_samples_and_rate_switch_on_one_connection(connection, monkeypatch):
     timeline, sender, client = connection
-    original = sender.process
-    for rate in (44100, 48000, 96000):
-        if rate != 44100:
+    now = [100.0]
+    monkeypatch.setattr(pcm, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    for rate, elapsed, pad in [
+        (44100, 0, 0), (48000, 0.06, pcm._RESERVE_PACKETS + 5),
+        (96000, 0.04, 3), (44100, 1.0, pcm._MAX_HANDOFF_PACKETS),
+    ]:
+        original = sender.process
+        if elapsed:
+            now[0] += elapsed
             sender.switch("new.monitor", rate)
             assert original.exited
         data = sender.process.emit(0.7654321)
+        for _ in range(pad):
+            packet = client.recv(16384)
+            assert struct.unpack_from("<I", packet)[0] == original.rate
+            assert packet[20:] == bytes((original.rate // 100) * 8)
         packet = client.recv(16384)
         header = struct.unpack_from("<5I", packet)
         assert header == (rate, header[1], 120000, timeline.anchor.track, 0)
@@ -106,6 +116,22 @@ def test_monitor_rejects_a_client_from_a_different_process(connection, monkeypat
     sender.process.emit(1)
     assert client.recv(8192) == b""
     assert sender.thread.is_alive()
+
+
+def test_rate_switch_accounts_for_bursts_of_audio_already_sent(connection, monkeypatch):
+    _, sender, client = connection
+    now = [100.0]
+    monkeypatch.setattr(pcm, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    for _ in range(3):
+        block = sender.process.emit(0.5)
+        assert client.recv(8192)[20:] == block
+    now[0] += 0.06
+    sender.switch("new.monitor", 48000)
+    block = sender.process.emit(0.25)
+    # 60 ms elapsed, but 30 ms of the old stream was already sent.
+    for _ in range(pcm._RESERVE_PACKETS + 3):
+        assert client.recv(8192)[20:] == bytes(441 * 8)
+    assert client.recv(8192)[20:] == block
 
 
 def test_normal_buffering_during_rate_change_does_not_force_live(connection, monkeypatch):
@@ -122,17 +148,22 @@ def test_normal_buffering_during_rate_change_does_not_force_live(connection, mon
     assert struct.unpack_from("<5I", client.recv(8192))[-1] == 0
 
 
-def test_pause_drains_monitor_and_resume_does_not_replay_silence(connection):
+def test_pause_reserve_is_bounded_across_repeated_pauses_and_rate_changes(connection):
     timeline, sender, client = connection
     sender.process.emit(1)
     client.recv(8192)
-    timeline.update({"type": "playback_changed"}, "paused")
-    sender.process.emit(0)
-    # Joining the old recorder ensures the pause packet has been consumed.
-    sender.switch("new.monitor", 48000)
-    timeline.update({"type": "playback_changed"}, "playing")
-    data = sender.process.emit(0.5)
-    assert client.recv(8192)[20:] == data
+    for count in (pcm._RESERVE_PACKETS, 0, 0):
+        timeline.update({"type": "playback_changed"}, "paused")
+        for _ in range(count):
+            tail = sender.process.emit(0.75)
+            assert client.recv(8192)[20:] == tail
+        for _ in range(30):
+            sender.process.emit(0)
+        # The join makes sure the paused monitor was drained before resuming.
+        sender.switch("new.monitor", 48000)
+        timeline.update({"type": "playback_changed"}, "playing")
+        data = sender.process.emit(0.5)
+        assert client.recv(8192)[20:] == data
 
 
 def test_kodi_seek_sent_once_only_for_current_track(connection):
@@ -166,6 +197,11 @@ def test_persistent_caching_promotes_playback_to_live_once(connection, monkeypat
         sender.poll(caching, send)
         sender.process.emit(1)
         assert struct.unpack_from("<5I", client.recv(8192))[-1] == expected
+    # The larger buffer already protects against recorder startup delays.
+    now[0] += 0.08
+    sender.switch("new.monitor", 48000)
+    block = sender.process.emit(0.25)
+    assert client.recv(8192)[20:] == block
     send.assert_not_called()
 
 
@@ -174,7 +210,7 @@ def test_pacat_records_float32_from_selected_monitor(monkeypatch, pipewire):
     launch = Mock()
     monkeypatch.setattr(capture.shutil, "which", lambda name: "/bin/pacat" if name == "pacat" else None)
     monkeypatch.setattr(capture.subprocess, "Popen", launch)
-    capture.record("private.monitor", 96000, "float32le", force_rate=pipewire)
+    capture.record("private.monitor", 96000, force_rate=pipewire)
     args = launch.call_args.args[0]
     assert args[0] == "/bin/pacat"
     assert ("--property=node.force-rate=96000" in args) == pipewire

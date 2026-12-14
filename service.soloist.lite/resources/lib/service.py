@@ -44,7 +44,7 @@ def _port(name):
 class Session:
     """One native process, audio sink, WebSocket and Kodi player."""
 
-    def __init__(self, host, key, profile):
+    def __init__(self, host, key):
         self._closed = threading.Event()
         self._ws = None
         self._events = queue.SimpleQueue()
@@ -61,11 +61,7 @@ class Session:
         rate = int(utils.get_setting("sample_rate"))
         if rate not in (0, 44100, 48000):
             raise ValueError(f"Invalid rate override: {rate}")
-        self._sink = pulseaudio.AudioSink(
-            _port("rtp_port"), profile / "soloist.sdp", rate,
-            high_precision=utils.get_bool("high_precision"),
-            prefer_inputstream=utils.get_bool("prefer_inputstream"),
-        )
+        self._sink = pulseaudio.AudioSink(rate)
         try:
             self._player = player.Player(self._sink.url, self.send)
             self._client = soloist.Soloist(
@@ -135,6 +131,11 @@ class Session:
                 self._sink.stop()
         self._status = status
 
+    @property
+    def poll_interval(self):
+        """Respond quickly to transport controls while connected to the player."""
+        return 0.1 if self._status == "idle" else 0.025
+
     def tick(self):
         """Serialize stream changes and WebSocket events on the service thread."""
         while not self._events.empty():
@@ -149,21 +150,24 @@ class Session:
             force = now >= self._next_check
             if force:
                 self._next_check = now + _ROUTING_CHECK_SECONDS
-            previous = self._sink.rate
-            retry = self._player.inputstream_failed()
-            changed = self._sink.refresh(
-                force=force, wait_for_input=now - self._start_time < 0.5, inputstream_failed=retry,
-            )
-            if changed:
-                self._player.set_source(self._sink.url)
-            format_changed = changed and previous is not None
-            if self._sink.rate and (self._start_time or retry):
-                self._player.on_status(self._status, format_changed=format_changed)
-                self._start_time = 0
-            elif format_changed:
-                self._player.reopen()
-            if changed:
-                self._sink.finish_switch()
+            try:
+                if self._player.inputstream_failed():
+                    raise RuntimeError("Kodi could not open or lost inputstream.soloist")
+                started = self._sink.refresh(
+                    force=force, wait_for_input=now - self._start_time < 0.5,
+                )
+                if started:
+                    self._player.set_source(self._sink.url)
+                if self._sink.rate and self._start_time:
+                    self._player.on_status(self._status)
+                    self._start_time = 0
+            except (OSError, RuntimeError) as error:
+                # Keep the Connect device available for a fresh playback attempt.
+                utils.log(f"Audio failed: {error}", xbmc.LOGERROR)
+                self.send("pause")
+                self._on_status("idle")
+                utils.notification(utils.string(30206), time=10000)
+                return self._client.process.poll()
             self._player.refresh_artwork()
         if self._status in ("playing", "buffering", "paused"):
             self._sink.poll(self.send)
@@ -263,13 +267,13 @@ class Monitor(xbmc.Monitor):
             if setup:
                 raise RuntimeError(f"Soloist key setup failed (exit {setup})")
             started = time.monotonic()
-            self._session = Session(host, key, profile)
+            self._session = Session(host, key)
             try:
                 while not self._cancelled():
                     code = self._session.tick()
                     if code is not None:
                         break
-                    self.waitForAbort(0.1)
+                    self.waitForAbort(self._session.poll_interval)
                 else:
                     return
             finally:

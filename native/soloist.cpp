@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <poll.h>
 #include <string>
@@ -18,10 +19,11 @@
 #include <sys/un.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 using namespace kodi::addon;
-constexpr size_t LEAD = 25;         // 250 ms, once per playback
+constexpr size_t LEAD = 20;         // 200 ms, once per playback
 constexpr size_t MAX_PACKETS = 200; // bounded even when Kodi stops reading
 constexpr int FRAME_BYTES = 2 * sizeof(float);
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && FRAME_BYTES == 8);
@@ -75,11 +77,11 @@ public:
       return false;
 
     m_reader = std::thread(&Soloist::ReadPackets, this);
-    if (!Next(2000, LEAD))
+    std::unique_lock<std::mutex> lock(m_mutex);
+    if (!WaitForPackets(lock, 2000, LEAD))
       return false;
-    m_rate = m_packet.rate;
-    m_duration = m_packet.duration;
-    m_held = true;
+    m_rate = m_queue.front()->rate;
+    m_duration = m_queue.front()->duration;
     return true;
   }
 
@@ -119,7 +121,6 @@ public:
 
   void DemuxFlush() override {
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_held = false;
     m_queue.clear();
   }
 
@@ -144,37 +145,40 @@ public:
   bool OpenStream(int id) override { return id == m_id; }
 
   DEMUX_PACKET *DemuxRead() override {
-    if (m_done)
-      return nullptr;
-    if (!m_held && !Next(50, 1))
+    std::unique_lock<std::mutex> lock(m_mutex);
+    // A short bounded wait lets Kodi process control messages during a pause.
+    if (!WaitForPackets(lock, 15, 1)) {
+      lock.unlock();
       return m_done ? nullptr : AllocateDemuxPacket(0);
-    if (m_rate != m_packet.rate) {
-      // Kodi re-queries stream info and reopens only the audio decoder.
-      // Retain the first packet until the new format is active.
-      m_held = true;
-      m_rate = m_packet.rate;
+    }
+    if (m_rate != m_queue.front()->rate) {
+      // Leave the first packet queued until Kodi has queried the new format.
+      m_rate = m_queue.front()->rate;
       ++m_id;
+      lock.unlock();
       auto change = AllocateDemuxPacket(0);
       if (change)
         change->iStreamId = DEMUX_SPECIALID_STREAMCHANGE;
       return change;
     }
-    m_held = false;
-    const int bytes = m_packet.bytes();
+    auto packet = std::move(m_queue.front());
+    m_queue.pop_front();
+    lock.unlock();
+    const int bytes = packet->bytes();
     auto p = AllocateDemuxPacket(bytes);
     if (!p)
       return nullptr;
     p->iStreamId = m_id;
     p->iSize = bytes;
-    std::memcpy(p->pData, m_packet.audio, bytes);
+    std::memcpy(p->pData, packet->audio, bytes);
     // Keep media timestamps continuous across tracks and external seeks.
     // Kodi obtains track-relative time separately via IDisplayTime.
     p->pts = p->dts = m_pts;
     p->duration = 1000000.0 * (m_rate / 100) / m_rate;
     m_pts += p->duration;
-    m_duration = m_packet.duration;
-    m_position = m_packet.position;
-    m_track = m_packet.track;
+    m_duration = packet->duration;
+    m_position = packet->position;
+    m_track = packet->track;
     return p;
   }
 
@@ -182,7 +186,6 @@ private:
   // Kodi can stop calling DemuxRead for a second during a seek. Keep draining
   // the kernel socket during that interval without blocking the sound server.
   void ReadPackets() {
-    Packet in{};
     while (!m_done) {
       pollfd event{m_fd, POLLIN, 0};
       const int result = poll(&event, 1, 40);
@@ -190,14 +193,17 @@ private:
         continue;
       if (result < 0)
         break;
-      const auto n = recv(m_fd, &in, sizeof(in), MSG_TRUNC);
+      // Receive directly into queue storage. Avoid copying or zeroing a
+      // maximum-size (192 kHz) buffer for every 10 ms of 44.1 kHz audio.
+      std::unique_ptr<Packet> in(new Packet);
+      const auto n = recv(m_fd, in.get(), sizeof(Packet), MSG_TRUNC);
       if (n < 0 && (errno == EAGAIN || errno == EINTR))
         continue;
-      if (n < 20 || in.rate < 8000 || in.rate > 192000 ||
-          n != 20 + in.bytes() || in.duration > INT32_MAX ||
-          in.position > INT32_MAX)
+      if (n < 20 || in->rate < 8000 || in->rate > 192000 ||
+          n != 20 + in->bytes() || in->duration > INT32_MAX ||
+          in->position > INT32_MAX)
         break;
-      if (in.live)
+      if (in->live)
         m_live = true;
       {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -205,22 +211,18 @@ private:
           m_queue.pop_front();
           m_live = true;
         }
-        m_queue.push_back(in);
+        m_queue.push_back(std::move(in));
       }
       m_ready.notify_one();
     }
     DemuxAbort();
   }
 
-  bool Next(int timeout, size_t count) {
-    std::unique_lock<std::mutex> lock(m_mutex);
-    if (!m_ready.wait_for(lock, std::chrono::milliseconds(timeout),
-                          [&] { return m_done || m_queue.size() >= count; }) ||
-        m_done)
-      return false;
-    m_packet = m_queue.front();
-    m_queue.pop_front();
-    return true;
+  bool WaitForPackets(std::unique_lock<std::mutex> &lock, int timeout,
+                      size_t count) {
+    return m_ready.wait_for(lock, std::chrono::milliseconds(timeout), [&] {
+      return m_done || m_queue.size() >= count;
+    }) && !m_done;
   }
 
   int m_fd{-1};
@@ -228,9 +230,7 @@ private:
   std::thread m_reader;
   std::mutex m_mutex;
   std::condition_variable m_ready;
-  std::deque<Packet> m_queue;
-  Packet m_packet{};
-  bool m_held{false};
+  std::deque<std::unique_ptr<Packet>> m_queue;
   uint32_t m_rate{0};
   int m_id{1};
   double m_pts{0};

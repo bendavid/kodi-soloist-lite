@@ -31,7 +31,7 @@ def native_packages(output, repository):
     library = f"{INPUTSTREAM}/{INPUTSTREAM}.so"
     for kodi, (main, api) in SDK.items():
         for cpu, (suffix, platform, machine) in CPUS.items():
-            version = f"1.0.0.{kodi}.{suffix}"
+            version = f"1.1.0.{kodi}.{suffix}"
             xml = template.format(version=version, main=main, api=api, platform=platform).encode()
             target = dest / f"{INPUTSTREAM}-{version}.zip"
             binary = built / f"soloist-{kodi}-{cpu}.so"

@@ -15,6 +15,9 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+// One startup buffer, with the last packet at a different sample rate.
+constexpr unsigned int PACKETS = 20;
+
 static DEMUX_PACKET *allocate(void *, int size) {
   // The test consumes each packet completely before asking for another.
   static DEMUX_PACKET packet;
@@ -28,8 +31,8 @@ static DEMUX_PACKET *allocate(void *, int size) {
 static void *produce(void *arg) {
   int fd = accept(*static_cast<int *>(arg), nullptr, nullptr);
   assert(fd >= 0);
-  for (unsigned i = 0; i <= 25; ++i) {
-    uint32_t rate = i < 25 ? 44100 : 48000;
+  for (unsigned i = 0; i < PACKETS; ++i) {
+    uint32_t rate = i + 1 == PACKETS ? 48000 : 44100;
     struct {
       uint32_t rate, position, duration, track, live;
       float samples[480 * 2];
@@ -98,18 +101,19 @@ int main(int argc, char **argv) {
   snprintf(url, sizeof(url), "soloist://%032x/audio", getpid());
   props.m_strURL = url;
   assert(api.open(&stream, &props));
-  for (int i = 0; i <= 25; ++i) {
-    if (i == 25) {
+  for (unsigned i = 0; i < PACKETS; ++i) {
+    const bool switched = i + 1 == PACKETS;
+    if (switched) {
       auto change = api.demux_read(&stream);
       assert(change && change->iStreamId == DEMUX_SPECIALID_STREAMCHANGE);
     }
     INPUTSTREAM_IDS ids{};
     assert(api.get_stream_ids(&stream, &ids) && ids.m_streamCount == 1);
     int id = ids.m_streamIds[0];
-    assert(id == (i == 25 ? 2 : 1));
+    assert(id == (switched ? 2 : 1));
     INPUTSTREAM_INFO format{};
     assert(api.get_stream(&stream, id, &format, nullptr, nullptr));
-    assert(format.m_SampleRate == (i == 25 ? 48000 : 44100));
+    assert(format.m_SampleRate == (switched ? 48000 : 44100));
     assert(format.m_Channels == 2 && format.m_BitsPerSample == 32);
     assert(!strcmp(format.m_codecName, "pcm_f32le"));
     auto packet = api.demux_read(&stream);
@@ -118,7 +122,10 @@ int main(int argc, char **argv) {
     const float expected[] = {0.125f, -0.25f};
     assert(!memcmp(packet->pData, expected, sizeof(expected)));
   }
-  assert(api.get_total_time(&stream) == 60000 && api.get_time(&stream) == 1250);
+  // A pause must let Kodi process commands without signalling end of stream.
+  auto empty = api.demux_read(&stream);
+  assert(empty && empty->iSize == 0);
+  assert(api.get_total_time(&stream) == 60000 && api.get_time(&stream) == 1190);
   assert(api.pos_time(&stream, 21000));
   assert(pthread_join(thread, nullptr) == 0);
   close(listener);

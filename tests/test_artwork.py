@@ -170,8 +170,8 @@ def test_first_cover_starts_immediately_and_is_ready_when_audio_opens(pool):
 def test_queue_prepares_only_next_track_and_never_replaces_current(pool):
     current, upcoming = Future(), Future()
     pool.submit.side_effect = [current, upcoming]
-    p = player.Player("soloist.sdp", Mock())
-    p.playing = "soloist.sdp"
+    p = player.Player("soloist://private/audio", Mock())
+    p.playing = "soloist://private/audio"
     p.onAVStarted()
     p.updateInfoTag = Mock()
     p._item.setArt = Mock()
@@ -217,8 +217,8 @@ def test_skip_discards_stale_result_and_coalesces_intermediate_covers(pool, tmp_
 def test_removed_cover_and_unrelated_playback_never_receive_stale_art(pool):
     lookup = Future()
     pool.submit.side_effect = [lookup]
-    p = player.Player("soloist.sdp", Mock())
-    p.playing = "soloist.sdp"
+    p = player.Player("soloist://private/audio", Mock())
+    p.playing = "soloist://private/audio"
     p.onAVStarted()
     p._item.setArt = Mock()
     p.on_track(_track(ORIGINAL), active=False)

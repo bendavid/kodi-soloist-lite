@@ -20,10 +20,10 @@
       </assets>
     </extension>
   </addon>
-  <addon id="service.soloist.lite" name="Soloist Lite" version="1.6.0" provider-name="bendavid, willheisenberg">
+  <addon id="service.soloist.lite" name="Soloist Lite" version="1.7.0" provider-name="bendavid, willheisenberg">
     <requires>
       <import addon="xbmc.python" version="3.0.1" />
-      <import addon="inputstream.soloist" version="1.0.0" />
+      <import addon="inputstream.soloist" version="1.1.0" />
       <import addon="script.module.pil" version="5.1.0" optional="true" />
       <import addon="tools.libatomic" version="1.0.0" optional="true" />
     </requires>
@@ -38,8 +38,8 @@
       <description lang="de_DE">Spotify Soloist läuft direkt unter Linux. Kodi spielt die Musik mit Titelinfos, Cover und automatischer Abtastrate ab. Benötigt einen Soloist-API-Key und PulseAudio oder PipeWire mit PulseAudio-Unterstützung.</description>
       <disclaimer lang="en_GB">Spotify Soloist is proprietary software by Spotify and is downloaded from Spotify at runtime; it is not part of this add-on.</disclaimer>
       <platform>linux</platform>
-      <news>1.6.0
-Soloist Lite InputStream delivers float32 audio, keeps the player open across rate changes and lets Kodi seek in Spotify. Playback uses a short startup buffer. After an interruption, Kodi can add extra buffering for the rest of the session. RTP remains available under Advanced.</news>
+      <news>1.7.0
+All playback now uses Soloist Lite InputStream 1.1 and float32 stereo. Install parec or pacat on the host. Shorter startup buffering and a bounded reserve improve response to track changes, pause and resume.</news>
       <license>GPL-2.0-only</license>
       <assets>
         <icon>resources/icon.png</icon>
@@ -62,7 +62,7 @@ Soloist Lite InputStream delivers float32 audio, keeps the player open across ra
       <source>https://packages.debian.org/source/bookworm/gcc-12</source>
     </extension>
   </addon>
-  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.0.0.21.1">
+  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.1.0.21.1">
     <requires>
       <import addon="kodi.binary.global.main" version="2.0.2" />
       <import addon="kodi.binary.instance.inputstream" version="3.3.0" />
@@ -80,7 +80,7 @@ Soloist Lite InputStream delivers float32 audio, keeps the player open across ra
       <license>GPL-2.0-only</license>
     </extension>
   </addon>
-  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.0.0.21.2">
+  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.1.0.21.2">
     <requires>
       <import addon="kodi.binary.global.main" version="2.0.2" />
       <import addon="kodi.binary.instance.inputstream" version="3.3.0" />
@@ -98,7 +98,7 @@ Soloist Lite InputStream delivers float32 audio, keeps the player open across ra
       <license>GPL-2.0-only</license>
     </extension>
   </addon>
-  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.0.0.21.3">
+  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.1.0.21.3">
     <requires>
       <import addon="kodi.binary.global.main" version="2.0.2" />
       <import addon="kodi.binary.instance.inputstream" version="3.3.0" />
@@ -116,7 +116,7 @@ Soloist Lite InputStream delivers float32 audio, keeps the player open across ra
       <license>GPL-2.0-only</license>
     </extension>
   </addon>
-  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.0.0.22.1">
+  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.1.0.22.1">
     <requires>
       <import addon="kodi.binary.global.main" version="2.0.4" />
       <import addon="kodi.binary.instance.inputstream" version="3.4.1" />
@@ -134,7 +134,7 @@ Soloist Lite InputStream delivers float32 audio, keeps the player open across ra
       <license>GPL-2.0-only</license>
     </extension>
   </addon>
-  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.0.0.22.2">
+  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.1.0.22.2">
     <requires>
       <import addon="kodi.binary.global.main" version="2.0.4" />
       <import addon="kodi.binary.instance.inputstream" version="3.4.1" />
@@ -152,7 +152,7 @@ Soloist Lite InputStream delivers float32 audio, keeps the player open across ra
       <license>GPL-2.0-only</license>
     </extension>
   </addon>
-  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.0.0.22.3">
+  <addon id="inputstream.soloist" name="Soloist Lite InputStream" provider-name="bendavid" version="1.1.0.22.3">
     <requires>
       <import addon="kodi.binary.global.main" version="2.0.4" />
       <import addon="kodi.binary.instance.inputstream" version="3.4.1" />

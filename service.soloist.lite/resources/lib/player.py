@@ -24,14 +24,12 @@ class Player(xbmc.Player):
     def __init__(self, url, send_command):
         super().__init__()
         self._url = url
-        self._next_url = url
         self._inputstream_deadline = None
         self._send = send_command
         self._lock = threading.RLock()
         self._status = "idle"
         self._ours = False
         self._starting = False
-        self._reopen = False
         # A client asked for the device to be released and handles Kodi itself.
         self._released = False
         # Kodi's pause/resume callbacks within this window echo our own call.
@@ -47,7 +45,7 @@ class Player(xbmc.Player):
 
     def _playing_ours(self):
         try:
-            return self.isPlaying() and self.getPlayingFile() == self._url
+            return bool(self._url) and self.isPlaying() and self.getPlayingFile() == self._url
         except RuntimeError:
             return False
 
@@ -81,35 +79,30 @@ class Player(xbmc.Player):
     # --- Soloist -> Kodi ------------------------------------------------
 
     def set_source(self, url):
-        # Keep matching the old URL until the outgoing player has stopped.
         with self._lock:
-            self._next_url = url
+            self._url = url
+            self._item.setPath(url)
 
     def _play(self):
-        self._url = self._next_url
-        self._item.setPath(self._url)
         self._starting = True
-        self._inputstream_deadline = None
-        item = self._item
-        if self._url.startswith("soloist://"):
-            # A music tag at open time selects PAPlayer. Publish it after
-            # VideoPlayer starts so Kodi uses the native demuxer.
-            item = xbmcgui.ListItem(path=self._url)
-            item.setProperty("inputstream", "inputstream.soloist")
-            item.setContentLookup(False)
-            self._inputstream_deadline = time.monotonic() + 5
+        # A music tag at open time selects PAPlayer. Publish it after
+        # VideoPlayer starts so Kodi uses the native demuxer.
+        item = xbmcgui.ListItem(path=self._url)
+        item.setProperty("inputstream", "inputstream.soloist")
+        item.setContentLookup(False)
+        self._inputstream_deadline = time.monotonic() + 5
         self.play(self._url, item)
 
     def inputstream_failed(self):
-        """Let the service thread retry when Kodi cannot open the native stream."""
+        """Report a failed or timed-out open to the service thread once."""
         with self._lock:
             if self._inputstream_deadline is None or time.monotonic() < self._inputstream_deadline:
                 return False
             self._inputstream_deadline = None
-            self._starting = self._reopen = False
+            self._starting = False
             return self._status in _ACTIVE and not self._released and not self._playing_other()
 
-    def on_status(self, status, format_changed=False):
+    def on_status(self, status):
         """Mirror Soloist. Return True when a paused player still needs the stream."""
         if self._closing.is_set():
             return
@@ -117,16 +110,12 @@ class Player(xbmc.Player):
             self._status = status
             if status not in _ACTIVE:
                 self._inputstream_deadline = None
+                self._starting = False
             if status in _ACTIVE:
                 self._released = False
                 if self._playing_ours():
-                    # A new track may have changed rates while Kodi was paused.
-                    if format_changed:
-                        self.reopen()
-                    elif self._kodi_paused():
+                    if self._kodi_paused():
                         self._set_kodi_paused(False)
-                elif self._starting and format_changed:
-                    self._reopen = True
                 elif self._playing_other() and utils.get_bool("dnd_kodi"):
                     utils.log("Kodi is busy, pausing Soloist")
                     self._send("pause")
@@ -135,8 +124,7 @@ class Player(xbmc.Player):
                     # Tell JSON-RPC clients (the PartyQueue bot) before Kodi
                     # reports the outgoing item stopped, so they park their
                     # queue instead of restarting it.
-                    if not format_changed:
-                        xbmc.executebuiltin(f"NotifyAll({utils.ADDON_ID},soloist_takeover)", True)
+                    xbmc.executebuiltin(f"NotifyAll({utils.ADDON_ID},soloist_takeover)", True)
                     self._play()
             elif self._released:
                 # The client stops or replaces the stream itself. Checking
@@ -201,22 +189,6 @@ class Player(xbmc.Player):
             if changed and self._ours and not self._starting and self._playing_ours():
                 self.updateInfoTag(self._item)
 
-    def reopen(self):
-        """Ask Kodi to read a fresh RTP description on a format change."""
-        with self._lock:
-            if self._closing.is_set() or self._released or self._status not in _ACTIVE:
-                return
-            if self._playing_ours():
-                # A second play() of the same URL can reuse the old demuxer.
-                # Let Kodi finish closing the socket before reopening it.
-                self._reopen = True
-                self.stop()
-            elif self._starting:
-                self._reopen = True
-
-    def on_inactive(self):
-        self.on_status("idle")
-
     def on_release(self):
         """A client gives the device back and takes care of Kodi's player."""
         with self._lock:
@@ -234,13 +206,9 @@ class Player(xbmc.Player):
             self._inputstream_deadline = None
             if self._playing_ours():
                 self._ours = True
-                if self._reopen:
-                    self.stop()
-                    return
                 self._apply_artwork(False)
                 self.updateInfoTag(self._item)
             else:
-                self._reopen = False
                 # Something else took over Kodi (e.g. a video).
                 if self._ours or self._status in _ACTIVE:
                     self._send("pause")
@@ -269,15 +237,10 @@ class Player(xbmc.Player):
         with self._lock:
             if self._closing.is_set():
                 return
-            if self._reopen:
-                self._reopen = self._ours = self._starting = False
-                if self._status in _ACTIVE and not self._released and not self._playing_other():
-                    self._play()
-                return
             # Kodi can report a failed open as a stop before onAVStarted.
             # A stop after that callback is the user's normal stop control.
             failed_open = self._inputstream_deadline is not None and not self.isPlaying()
-            lost_stream = unexpected and self._ours and self._url.startswith("soloist://")
+            lost_stream = unexpected and self._ours
             if (failed_open or lost_stream) and self._status in _ACTIVE and not self._released:
                 self._inputstream_deadline = 0
             elif self._ours and self._status in _ACTIVE:

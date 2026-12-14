@@ -40,6 +40,10 @@ def test_repository_and_packages_match_source():
     deps = {d.get("addon"): d.get("optional") for d in service.findall("requires/import")}
     assert deps == {"xbmc.python": None, INPUTSTREAM: None, "script.module.pil": "true",
                     "tools.libatomic": "true"}
+    minimum = service.find(f"requires/import[@addon='{INPUTSTREAM}']").get("version")
+    assert minimum == "1.1.0"
+    assert all(a.get("version").startswith(minimum + ".")
+               for a in index.findall(f"./addon[@id='{INPUTSTREAM}']"))
     settings = ET.parse(ROOT / SERVICE / "resources/settings.xml")
     assert settings.find("./section").get("id") == SERVICE
     base = "https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/"

@@ -4,20 +4,16 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import threading
 import time
-from pathlib import Path
 
 import capture
 import pcm
-import rtp
 import utils
 import xbmc
 
 SINK = "soloist_lite"
-_SAP_PORT = 9875
 _SINK_NAME = re.compile(rf"{SINK}(?:_[0-9]+)?")
 
 
@@ -88,7 +84,6 @@ def _create_node(name, rate):
 
 def _unload_stale(native=False):
     """Only clean up modules in this add-on's private namespace."""
-    stale = []
     for line in _pactl("list", "short", "modules").splitlines():
         parts = line.split("\t")
         if len(parts) < 3:
@@ -97,13 +92,7 @@ def _unload_stale(native=False):
         if module == "module-null-sink" and any(
             re.fullmatch(rf"sink_name={SINK}(_[0-9]+)?", arg) for arg in args.split()
         ):
-            stale.append(index)
-        elif module == "module-rtp-send" and any(
-            re.fullmatch(rf"source={SINK}(_[0-9]+)?\.monitor", arg) for arg in args.split()
-        ):
             _pactl("unload-module", index)
-    for index in stale:
-        _pactl("unload-module", index)
     if native:
         for name in _private_nodes():
             _pw_cli("destroy", name)
@@ -151,76 +140,18 @@ class _Subscription:
         capture.stop_process(self.process, self.thread)
 
 
-class _SapSink:
-    """Swallow module-rtp-send's SAP announcements.
-
-    They go to 127.0.0.1:9875 as well; without a listener every packet earns
-    an ICMP port-unreachable. The Librespot add-on runs `nc -lu` for this.
-    """
-
-    def __init__(self, address):
-        self._stop = threading.Event()
-        self._thread = None
-        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            self._sock.bind((address, _SAP_PORT))
-        except OSError as e:
-            utils.log(f"SAP port {_SAP_PORT} busy, not listening: {e}")
-            self._sock.close()
-            self._sock = None
-            return
-        # Kodi waits for every add-on thread on shutdown, and close() does not
-        # wake a blocked recv(); poll so the thread notices _stop.
-        self._sock.settimeout(0.5)
-        self._thread = threading.Thread(target=self._drain, daemon=True)
-        self._thread.start()
-
-    def _drain(self):
-        while not self._stop.is_set():
-            try:
-                self._sock.recv(4096)
-            except TimeoutError:
-                continue
-            except OSError:
-                return
-
-    def close(self):
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=2)
-        if self._sock:
-            self._sock.close()
-
-
-def sdp(address, port, rate, bits, payload):
-    return (
-        "v=0\r\n"
-        f"o=- 0 0 IN IP4 {address}\r\n"
-        "s=Soloist Lite\r\n"
-        f"c=IN IP4 {address}\r\n"
-        "t=0 0\r\n"
-        f"m=audio {port} RTP/AVP {payload}\r\n"
-        f"a=rtpmap:{payload} L{bits}/{rate}/2\r\n"
-    )
-
-
 class AudioSink:
     """Keep the named input alive across changes so audio never escapes to HDMI."""
 
-    def __init__(self, port, sdp_path, fixed_rate=0, high_precision=True, prefer_inputstream=True):
-        self._sdp_path = Path(sdp_path)
-        self.url = str(self._sdp_path)
-        self.endpoint = ("127.0.0.1", port)
+    def __init__(self, fixed_rate=0):
+        self.url = ""
         self.fixed_rate = fixed_rate
         self.preferred = fixed_rate or 44100
         self.rate = None
         self.pid = None
         self._sinks = {}
-        self._sender = self._module = self._sap = None
-        self._high_precision = high_precision
+        self._sender = None
         self.timeline = pcm.Timeline()
-        self._use_inputstream = high_precision and prefer_inputstream
-        self._retired = None
         self._reported = None
         info = json.loads(_pactl("-f", "json", "info", quiet=True) or "{}")
         if not info.get("server_name"):
@@ -268,67 +199,21 @@ class AudioSink:
             self._sinks[rate] = name, module
         return self._sinks[rate][0]
 
-    def _start(self, name, rate):
-        monitor = f"{name}.monitor"
-        if self._use_inputstream:
-            try:
-                self._sender = pcm.Sender(monitor, rate, self.timeline, force_rate=self.pipewire)
-            except OSError as e:
-                utils.log(f"Cannot start InputStream ({e}), trying RTP", xbmc.LOGWARNING)
-                self._use_inputstream = False
-            else:
-                self.url = self._sender.url
-                self.rate = rate
-                utils.log(f"Kodi input: float32, stereo, {rate} Hz, inputstream.soloist")
-                return
-
-        self.url = str(self._sdp_path)
-        address, port = self.endpoint
-        bits, payload = 24, 127
-        if self._high_precision:
-            try:
-                self._sender = rtp.Sender(monitor, rate, self.endpoint, force_rate=self.pipewire)
-            except OSError as e:
-                utils.log(f"Cannot start L24 ({e}), trying 16-bit RTP", xbmc.LOGWARNING)
-                self._high_precision = False
-        if not self._high_precision:
-            bits = 16
-            # PipeWire's RTP module binds the SAP port itself.
-            if not self.pipewire:
-                if rate == 44100:
-                    payload = 10
-                self._sap = _SapSink(address)
-            self._module = _pactl(
-                "load-module", "module-rtp-send", f"source={monitor}",
-                f"destination_ip={address}", f"port={port}", "format=s16be",
-                f"rate={rate}", "channels=2", "inhibit_auto_suspend=always",
-            )
-            if not self._module:
-                raise RuntimeError("Cannot start RTP sender. Install parec or module-rtp-send")
-        tmp = self._sdp_path.with_suffix(".tmp")
-        tmp.write_bytes(sdp(address, port, rate, bits, payload).encode("ascii"))
-        tmp.replace(self._sdp_path)
-        self.rate = rate
-        utils.log(f"Kodi input: L{bits}, stereo, {rate} Hz, RTP payload {payload}")
-
     def _ensure_monitor(self, name):
         sources = {s["index"]: s["name"] for s in _pactl_list("sources")}
         for output in _pactl_list("source-outputs"):
-            if self._sender:
-                pid = output.get("properties", {}).get("application.process.id")
-                ours = str(pid) == str(self._sender.process.pid)
-            else:
-                ours = str(output.get("owner_module")) == self._module
+            pid = output.get("properties", {}).get("application.process.id")
+            if str(pid) != str(self._sender.process.pid):
+                continue
             source = sources.get(output["source"], output["source"])
-            if ours and source != name + ".monitor":
+            if source != name + ".monitor":
                 _pactl("move-source-output", str(output["index"]), name + ".monitor")
 
-    def refresh(self, force=False, wait_for_input=False, inputstream_failed=False):
-        """Return True when Kodi must open a new description, including the first one."""
-        failed = (inputstream_failed and self._use_inputstream) or (
-            self._sender is not None and not self._sender.thread.is_alive()
-        )
-        if not (failed or force or self._watch.dirty.is_set() or self.rate is None):
+    def refresh(self, force=False, wait_for_input=False):
+        """Return True only when a new InputStream session is ready to open."""
+        if self._sender and not self._sender.thread.is_alive():
+            raise RuntimeError("Soloist monitor capture stopped unexpectedly")
+        if not (force or self._watch.dirty.is_set() or self.rate is None):
             return False
         self._watch.dirty.clear()
         streams = [s for s in _pactl_list("sink-inputs") if _ours(s, self.pid)]
@@ -347,55 +232,30 @@ class AudioSink:
             for stream in streams:
                 if sinks.get(stream["sink"], stream["sink"]) != name:
                     _pactl("move-sink-input", str(stream["index"]), name)
-        if self.rate == rate and not failed:
+        if self.rate == rate:
             self._ensure_monitor(name)
             return False
-        if self._use_inputstream:
-            if self._sender and not failed:
-                try:
-                    self._sender.switch(f"{name}.monitor", rate)
-                except OSError as e:
-                    utils.log(f"Cannot switch capture rate ({e})", xbmc.LOGWARNING)
-                    failed = True
-                else:
-                    self.rate = rate
-                    utils.log(f"InputStream rate changed to {rate} Hz")
-                    return False
-            # A closed socket signals EOF. Keep the old stream alive until Kodi
-            # has been asked to stop it, or its end callback can pause Soloist.
-            self._retired, self._sender = self._sender, None
-            if failed:
-                utils.log("InputStream playback failed, trying RTP", xbmc.LOGWARNING)
-                self._use_inputstream = False
+        monitor = f"{name}.monitor"
+        starting = self._sender is None
+        if starting:
+            self._sender = pcm.Sender(monitor, rate, self.timeline, force_rate=self.pipewire)
+            self.url = self._sender.url
         else:
-            self.stop()
-            if failed:
-                utils.log("L24 capture stopped, trying 16-bit RTP", xbmc.LOGWARNING)
-                self._high_precision = False
-        self._start(name, rate)
-        return True
+            self._sender.switch(monitor, rate)
+        self.rate = rate
+        utils.log(f"Kodi input: float32, stereo, {rate} Hz, inputstream.soloist")
+        return starting
 
     def poll(self, send):
-        if self._use_inputstream and self._sender:
+        if self._sender:
             self._sender.poll(xbmc.getCondVisibility("Player.Caching"), send)
 
-    def finish_switch(self):
-        if self._retired:
-            self._retired.close()
-            self._retired = None
-
     def stop(self):
-        self.finish_switch()
         if self._sender:
             self._sender.close()
             self._sender = None
-        if self._module:
-            _pactl("unload-module", self._module)
-            self._module = None
-        if self._sap:
-            self._sap.close()
-            self._sap = None
         self.rate = None
+        self.url = ""
 
     def close(self):
         self._watch.close()

@@ -3,14 +3,15 @@
 ## Downloads
 
 The [Soloist Lite Repository](../README.md#installation) installs this dependency
-automatically. For a manual install, choose the Linux ZIP matching the running
-Kodi version and **Kodi's userspace architecture**. Install it before the
-[service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.6.0.zip).
+automatically. For a manual install or upgrade, choose the Linux ZIP matching the running
+Kodi version and **Kodi's userspace architecture**. Install or update this add-on
+before the
+[service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.7.0.zip).
 
 | Kodi | InputStream API | Intel / AMD | 64-bit ARM | 32-bit ARM |
 | --- | --- | --- | --- | --- |
-| 21 Omega | 3.3.0 | [x86-64](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.0.0.21.1.zip) | [ARM64](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.0.0.21.2.zip) | [ARMv7 hard-float](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.0.0.21.3.zip) |
-| 22 Piers | 3.4.1 | [x86-64](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.0.0.22.1.zip) | [ARM64](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.0.0.22.2.zip) | [ARMv7 hard-float](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.0.0.22.3.zip) |
+| 21 Omega | 3.3.0 | [x86-64](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.1.0.21.1.zip) | [ARM64](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.1.0.21.2.zip) | [ARMv7 hard-float](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.1.0.21.3.zip) |
+| 22 Piers | 3.4.1 | [x86-64](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.1.0.22.1.zip) | [ARM64](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.1.0.22.2.zip) | [ARMv7 hard-float](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/inputstream.soloist/inputstream.soloist-1.1.0.22.3.zip) |
 
 The packages share the ID `inputstream.soloist`. The version suffix gives
 the Kodi major and a CPU number. Kodi filters the repository using the
@@ -77,22 +78,41 @@ queues. On a rate change the reader signals `DEMUX_SPECIALID_STREAMCHANGE`
 and supplies a new stream ID. The first packet at the new rate is held until
 Kodi has requested the new format.
 
-## Playback checks for 1.6.0
+The reader waits for 20 packets at startup and then waits at most 15 ms
+per read, so Kodi can keep handling controls during a pause. The sender
+allows up to 20 additional packets per session, shared between pauses
+(audio in flight) and sample-rate changes (silence). At a change of rate
+it compares frames already sent with elapsed time and pads up to 10 more
+packets at the old rate to cover the recorder restart. A sustained underrun
+enables Kodi's larger live buffer until playback ends.
 
-The x86-64 package was exercised in Kodi 21.3 with an isolated PipeWire
-server. A stereo tone generator stood in for Soloist. Recording Kodi's
-output let us measure delays from simulated Spotify events to audible
-changes. This excludes network and receiver latency.
+## Playback checks for 1.7.0
 
-- In a 60-second run, Kodi kept one playback session across six changes
-  between 44.1 and 48 kHz. Five gaps measured 0.55–0.57 seconds and one
-  measured 1.68 seconds. Same-rate transitions had no measured gap.
-- The shorter buffer gave about 0.7–0.8 seconds of delay on same-rate
-  skips. A 1.25-second capture stall triggered live buffering. Playback
-  recovered and subsequent skips took about 1.8 seconds. A stall during
-  resume or a rate change can also trigger this mode.
-- The seek test checked the positions sent back to the simulated Soloist
-  client. The test did not use a Spotify account.
+The x86-64 packages ran in Kodi 21.3 on an isolated PipeWire server.
+A stereo tone generator stood in for Soloist. The table shows delays from
+simulated Spotify events to the change in Kodi's recorded output. Each
+version ran once at 44.1 kHz and once at 48 kHz, with two pauses per run.
+The measurements exclude Spotify network delays and receiver latency.
+
+| Action | 1.6.0 | 1.7.0 |
+| --- | ---: | ---: |
+| Same-rate skip or Spotify seek before the first pause | 666–754 ms | 625–670 ms |
+| Pause | 303–363 ms | 261–347 ms |
+| Resume | 903–2073 ms | 903–969 ms |
+| Same-rate skip or Spotify seek after the first resume | 713–1596 ms | 889–920 ms |
+
+Both 1.6.0 runs switched to live buffering on one of the resumes. Both 1.7.0
+runs kept the shorter buffer. The extra audio held for resume can add a
+little delay to later skips when the previous version avoided a stall.
+
+- Two further runs with four pauses each kept a single playback session
+  and the shorter buffer. Same-rate transitions had no measured gap.
+- In a 55-second run, Kodi kept one session across eleven changes between
+  44.1 and 48 kHz. Gaps measured 523–640 ms.
+- A forced 1.25-second capture stall still triggered live buffering. Audio
+  recovered and subsequent skips took about 1.8 seconds.
+- A separate test verified that Kodi seeks reached the simulated Soloist
+  client. These tests used no Spotify account.
 - All six packaged libraries passed the interface test with matching Kodi
   headers, using QEMU for ARM. Full playback on ARM and Kodi 22 still needs
   testing.

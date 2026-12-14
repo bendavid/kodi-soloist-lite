@@ -47,32 +47,12 @@ msgctxt "#30011"
 msgid "WebSocket port (localhost)"
 msgstr ""
 
-msgctxt "#30012"
-msgid "RTP port (localhost)"
-msgstr ""
-
 msgctxt "#30013"
 msgid "44.1 kHz"
 msgstr ""
 
 msgctxt "#30014"
 msgid "48 kHz"
-msgstr ""
-
-msgctxt "#30015"
-msgid "Use high precision audio"
-msgstr ""
-
-msgctxt "#30016"
-msgid "Use parec or pacat for 32-bit float InputStream or 24-bit RTP. Turn off to use the audio server’s 16-bit RTP sender."
-msgstr ""
-
-msgctxt "#30017"
-msgid "Prefer 32-bit float InputStream"
-msgstr ""
-
-msgctxt "#30018"
-msgid "Stream over a private Unix socket. If Kodi cannot open the stream, retry with 24-bit RTP. Turn off to use RTP directly."
 msgstr ""
 
 msgctxt "#30019"
@@ -141,6 +121,10 @@ msgstr ""
 
 msgctxt "#30205"
 msgid "Install libatomic for Linux from the Soloist Lite Repository, then retry."
+msgstr ""
+
+msgctxt "#30206"
+msgid "Audio failed. Check that Soloist Lite InputStream is enabled and parec or pacat is installed."
 msgstr ""
 
 msgctxt "#30300"

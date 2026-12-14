@@ -15,6 +15,8 @@ import utils
 _HEADER = struct.Struct("<5I")  # sample rate, position and duration (ms), track serial, live
 _SEEK = struct.Struct("<2I")  # track serial, absolute position (ms)
 _INT_MAX = 2**31 - 1
+_RESERVE_PACKETS = 20  # at most 200 ms once per session, only if needed
+_MAX_HANDOFF_PACKETS = 10  # don't try to bridge a prolonged capture outage
 
 
 class _Anchor(NamedTuple):
@@ -74,6 +76,8 @@ class Sender:
         self._timeline = timeline
         self._force_rate = force_rate
         self._client = None
+        self._reserve = _RESERVE_PACKETS
+        self._last = None
         self._live = False
         self._caching_since = None
         self._check_after = time.monotonic() + 2
@@ -90,7 +94,7 @@ class Sender:
             raise
 
     def _record(self, monitor, rate):
-        self.process = capture.record(monitor, rate, "float32le", force_rate=self._force_rate)
+        self.process = capture.record(monitor, rate, force_rate=self._force_rate)
         self.thread = threading.Thread(target=self._run, args=(rate,), daemon=True)
         self.thread.start()
 
@@ -115,19 +119,55 @@ class Sender:
         client.setblocking(False)
         self._client = client
 
+    def _handoff(self, rate, now):
+        """Keep the old decoder fed until Kodi can switch to the new rate."""
+        if self._last is None or self._live or self._client is None:
+            return now
+        old_rate, expected, header = self._last
+        if old_rate == rate:
+            return now
+        # Each recorder replacement costs a few blocks. Leaving them out
+        # eventually drains Kodi's queue, triggering a much longer rebuffer.
+        # Compare elapsed time to frames sent, so capture bursts and rounding
+        # errors don't add extra latency on every switch.
+        period = (old_rate // 100) / old_rate
+        missing = max(0, round((now - expected) / period))
+        count = min(missing, _MAX_HANDOFF_PACKETS) + self._reserve
+        self._reserve = 0
+        silence = header + bytes((old_rate // 100) * 8)
+        for _ in range(count):
+            try:
+                self._client.send(silence)
+            except OSError:
+                # Optional padding must never displace a captured sample.
+                return now
+        return now if missing > _MAX_HANDOFF_PACKETS else expected + missing * period
+
     def _run(self, rate):
         block = (rate // 100) * 8  # approx. 10 ms of whole stereo float frames
         history = deque(maxlen=25)
+        expected = None
+        period = (rate // 100) / rate
         with self.process.stdout as source:
             while len(pcm := source.read(block)) == block:
                 anchor = self._timeline.anchor
-                # Keep draining the monitor while Kodi is paused. Feeding silence
-                # to a paused player queues up the entire pause on resume.
+                now = time.monotonic()
+                # The sound server still has audio in flight when Spotify pauses.
+                # Give Kodi a small reserve for resume. Never replenish it on
+                # each pause, or the delay grows with every play/pause cycle.
                 if anchor.paused:
-                    history.clear()
-                    continue
-                header = _HEADER.pack(rate, anchor.at(time.monotonic()), anchor.duration,
+                    if not self._reserve or self._live:
+                        self._last = None
+                        expected = None
+                        history.clear()
+                        continue
+                    self._reserve -= 1
+                if expected is None:
+                    expected = now if anchor.paused else self._handoff(rate, now)
+                expected += period
+                header = _HEADER.pack(rate, anchor.at(now), anchor.duration,
                                       anchor.track, self._live)
+                self._last = rate, expected, header
                 history.append(header + pcm)
                 if self._client is None:
                     self._accept()

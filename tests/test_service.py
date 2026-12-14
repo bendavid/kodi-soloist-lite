@@ -134,7 +134,7 @@ def test_offer_optional_helper_only_when_absent(monkeypatch):
     assert len(commands) == 1
 
 
-def test_only_local_playback_opens_audio_and_rtp_rate_changes_reopen_once():
+def test_only_local_playback_opens_audio_and_rate_changes_keep_the_same_session():
     s = service.Session.__new__(service.Session)
     s.send = Mock()
     s._events = queue.SimpleQueue()
@@ -150,12 +150,13 @@ def test_only_local_playback_opens_audio_and_rtp_rate_changes_reopen_once():
 
     def rate(value):
         def refresh(**kwargs):
-            changed = s._sink.rate != value
+            changed = s._sink.rate is None
             s._sink.rate = value
             return changed
         s._sink.refresh.side_effect = refresh
 
     rate(44100)
+    assert s.poll_interval == 0.1
     s._events.put({"type": "playback_state", "is_active": False, "status": "playing"})
     s.tick()
     s._sink.refresh.assert_not_called()
@@ -163,6 +164,7 @@ def test_only_local_playback_opens_audio_and_rtp_rate_changes_reopen_once():
     s._player.on_track.assert_called_once_with(None, active=False)
     s._events.put({"type": "device_changed", "is_active": True})
     s.tick()
+    assert s.poll_interval == 0.025
     s.send.assert_called_once_with("get_queue", limit=1)
     s._sink.poll.assert_called_once_with(s.send)
     sync = {"type": "position_sync", "position": {"position_ms": 1234, "speed": 1}}
@@ -174,50 +176,68 @@ def test_only_local_playback_opens_audio_and_rtp_rate_changes_reopen_once():
     s._events.put({"type": "queue_changed", "upcoming": upcoming})
     s.tick()
     s._player.on_queue.assert_called_with(upcoming)
-    s._player.on_status.assert_called_with("playing", format_changed=False)
+    s._player.on_status.assert_called_with("playing")
     s._player.on_status.reset_mock()
     s._events.put({"type": "track_changed", "item": upcoming[0]["item"]})
     s.tick()
     s._player.on_track.assert_called_with(upcoming[0]["item"], active=True)
     s._player.on_status.assert_not_called()
-    s._player.reopen.assert_not_called()
     rate(48000)
     s.tick()
     s.tick()
-    s._player.reopen.assert_called_once()
+    s._player.set_source.assert_called_once_with(s._sink.url)
     s._events.put({"type": "playback_changed", "status": "paused"})
     s.tick()
     rate(44100)
     s._events.put({"type": "playback_changed", "status": "playing"})
     s.tick()
-    s._player.on_status.assert_called_with("playing", format_changed=True)
-    s._player.reopen.assert_called_once()
+    s._player.on_status.assert_called_with("playing")
+    s._player.set_source.assert_called_once_with(s._sink.url)
     s._events.put(None)
     s.tick()
     s._player.on_status.assert_called_with("idle")
     assert s._sink.stop.call_count == 2
 
 
-def test_inputstream_failure_restarts_kodi_from_the_new_url_on_the_service_thread():
+@pytest.mark.parametrize("error", ["open", "callback", FileNotFoundError("parec"), RuntimeError("capture stopped")])
+def test_audio_failure_pauses_once_and_allows_fresh_playback(monkeypatch, error):
+    notice = Mock()
+    monkeypatch.setattr(utils, "string", str)
+    monkeypatch.setattr(utils, "notification", notice)
     s = service.Session.__new__(service.Session)
+    s.send = Mock()
     s._events = queue.SimpleQueue()
     s._status = "playing"
     s._start_time = s._next_check = 0
     s._client = Mock()
-    s._sink = Mock(rate=48000, url="soloist.sdp")
-    s._sink.refresh.side_effect = [True, False]
-    commands = []
-    s._player = service.player.Player("soloist://soloist-example/audio", commands.append)
-    s._player.on_status("playing")
-    s._player.onPlayBackStopped()
-    assert len(s._player.started) == 1
+    s._sink = Mock(rate=48000, url="soloist://second/audio")
+    s._player = service.player.Player("soloist://first/audio", s.send)
+    if error == "open":
+        s._start_time = 1
+        monkeypatch.setattr(s._player, "play", Mock(side_effect=RuntimeError("open failed")))
+    else:
+        s._player.on_status("playing")
+        if error == "callback":
+            s._player.onPlayBackError()
+        else:
+            s._sink.refresh.side_effect = error
     s.tick()
-    assert s._sink.refresh.call_args.kwargs["inputstream_failed"]
-    s._sink.finish_switch.assert_called_once()
     s.tick()
-    assert not s._sink.refresh.call_args.kwargs["inputstream_failed"]
-    assert s._player.started == ["soloist://soloist-example/audio", "soloist.sdp"]
-    assert not commands
+    assert s._status == "idle"
+    s._sink.stop.assert_called_once()
+    s.send.assert_called_once_with("pause")
+    notice.assert_called_once()
+    if error == "open":
+        assert not s._player.started
+        monkeypatch.delattr(s._player, "play")
+    else:
+        assert s._player.started == ["soloist://first/audio"]
+
+    s._sink.refresh.side_effect = None
+    s._sink.refresh.return_value = True
+    s._on_status("playing")
+    s.tick()
+    assert s._player.started[-1] == "soloist://second/audio"
 
 
 @pytest.mark.parametrize("expiration", ["process", "setup"])
