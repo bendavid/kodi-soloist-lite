@@ -123,7 +123,7 @@ def test_caf_opens_untagged_with_ffmpeg_then_updates_metadata_and_switches_socke
     p.on_status("playing")
     url, opening = p.play.call_args.args
     assert url == opening.path == CAF
-    assert opening.properties == {"inputstream": "inputstream.ffmpeg"}
+    assert opening.properties == {"inputstream": "inputstream.ffmpeg", "isrealtimestream": "true"}
     assert not opening.lookup
     assert opening is not p._item
     p.playing = CAF
@@ -136,8 +136,10 @@ def test_caf_opens_untagged_with_ffmpeg_then_updates_metadata_and_switches_socke
     assert p.stopped == 1
     p.playing = None
     p.onPlayBackStopped()
-    assert p.play.call_args.args[0] == second
-    assert p.play.call_args.args[1] is not opening
+    url, reopened = p.play.call_args.args
+    assert url == reopened.path == second
+    assert reopened is not opening
+    assert reopened.properties == opening.properties
     assert p._item.path == second
     p.playing = second
     p.onAVStarted()
@@ -162,6 +164,7 @@ def test_failed_caf_open_retries_once_without_forcing_ffmpeg_on_sdp(callback, mo
     p.on_status("playing", format_changed=True)
     assert p.play.call_args.args == (URL, p._item)
     assert "inputstream" not in p._item.properties
+    assert "isrealtimestream" not in p._item.properties
     p.onPlayBackError()
     assert not p.caf_failed()
     notices.assert_called_once()

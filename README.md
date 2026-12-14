@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.5.0.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.5.1.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -123,8 +123,10 @@ FFmpeg input reads a private Unix socket in a temporary directory under
 `/tmp`. This preserves the monitor's float samples without an integer conversion
 or a network port for audio. The service removes the socket when the stream closes.
 Kodi opens the socket once to identify the format and again for playback.
-The add-on retains 100 ms of captured audio so the player starts with data
-already queued. This can add up to 100 ms of latency when opening a stream.
+The add-on keeps 100 ms of audio for startup. Kodi also buffers audio, so
+Now Playing can show the next track before you hear it. Soloist Lite marks
+CAF as a live stream so Kodi can resume after a brief interruption without
+waiting for its full eight-second audio queue to refill.
 
 If Kodi cannot open the socket or play CAF, the service retries with **24-bit
 RTP** on localhost for the rest of the session. If the recorder is unavailable

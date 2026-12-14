@@ -97,6 +97,9 @@ class Player(xbmc.Player):
             # For SDP leave Kodi in charge of opening the RTP protocol.
             item = xbmcgui.ListItem(path=self._url)
             item.setProperty("inputstream", "inputstream.ffmpeg")
+            # Kodi doesn't detect live audio on unix://. After an underrun it
+            # can otherwise refill the entire eight-second audio queue.
+            item.setProperty("isrealtimestream", "true")
             item.setContentLookup(False)
             self._caf_deadline = time.monotonic() + 5
         self.play(self._url, item)

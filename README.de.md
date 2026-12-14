@@ -32,7 +32,7 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.5.0.zip).
+Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.5.1.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
@@ -138,9 +138,11 @@ privaten Unix-Socket in einem temporären Verzeichnis unter `/tmp`. Die
 Übertragung erfordert weder eine Umwandlung in Ganzzahlen noch einen
 Netzwerkport. Beim Schließen des Streams entfernt der Dienst den Socket.
 Kodi öffnet den Socket einmal zur Formaterkennung und erneut zur Wiedergabe.
-Das Add-on hält die letzten 100 ms des Audiosignals bereit, damit Kodi mit
-gefülltem Puffer startet. Beim Öffnen eines Streams kann das die Latenz
-um bis zu 100 ms erhöhen.
+Das Add-on hält für den Start 100 ms des Audiosignals bereit. Auch Kodi
+puffert Audio. Deshalb kann der nächste Titel schon angezeigt werden, bevor
+er zu hören ist. Soloist Lite kennzeichnet den CAF-Stream als Livestream.
+So kann Kodi nach einer kurzen Unterbrechung weiterspielen, ohne den
+gesamten Audiopuffer von acht Sekunden neu zu füllen.
 
 Kann Kodi den Socket nicht öffnen oder CAF nicht abspielen, wechselt der
 Dienst für den Rest der Sitzung auf **24-Bit-RTP** über localhost. Fehlt
