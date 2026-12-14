@@ -32,7 +32,7 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.4.0.zip).
+Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.4.1.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
@@ -44,7 +44,10 @@ Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
   geprüften Linux-Builds von Soloist benötigen mindestens glibc 2.38.
   Die Anforderungen können sich mit neuen Builds ändern.
 - PulseAudio oder PipeWire mit `pipewire-pulse` für den Kodi-Benutzer.
-  Das Add-on benötigt `pactl` mit JSON-Ausgabe und `module-null-sink`.
+  Das Add-on benötigt `pactl` mit JSON-Ausgabe. Mit `pw-cli` kann Soloist Lite
+  unter PipeWire die interne Audioausgabe anlegen, ohne dass Kodi 21 die
+  Ausgabegeräte neu einliest. Unter PulseAudio oder wenn das direkte Anlegen
+  nicht möglich ist, verwendet das Add-on `module-null-sink`.
   Für 32-Bit-Float oder 24 Bit muss `parec` oder `pacat` installiert sein.
   Viele Distributionen liefern diese Programme im Paket `pulseaudio-utils`.
   Für 16-Bit-RTP ist `module-rtp-send` erforderlich.

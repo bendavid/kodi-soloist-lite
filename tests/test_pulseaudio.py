@@ -52,6 +52,8 @@ class Pactl:
 @pytest.fixture
 def pactl(monkeypatch):
     controller = Pactl()
+    # Unit tests must never change devices on the host running pytest.
+    monkeypatch.setattr(pa.shutil, "which", lambda name: None)
     monkeypatch.setattr(pa, "_pactl", controller)
     monkeypatch.setattr(pa, "_SapSink", lambda addr: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(pa, "_Subscription", lambda: SimpleNamespace(dirty=threading.Event(), close=lambda: None))
@@ -69,6 +71,100 @@ def test_correct_routing_moves_nothing(pactl, tmp_path):
     assert sink.refresh()
     assert not sink.refresh(force=True)
     assert pactl.moves == []
+
+
+def test_pipewire_private_nodes_avoid_kodi_rescans_and_follow_rate(pactl, tmp_path, monkeypatch):
+    pactl.name = "PulseAudio (on PipeWire 1.6.12)"
+    monkeypatch.setattr(pa.shutil, "which", lambda name: "/usr/bin/" + name)
+    tag = {"soloist.lite.managed": "true"}
+    pactl.lists["sinks"] = [
+        {"index": 1, "name": "other", "properties": tag},
+        {"index": 2, "name": "soloist_lite_32000", "properties": tag},
+        {"index": 3, "name": "soloist_lite_96000", "properties": {}},
+        {"index": 4, "name": "soloist_lite_extra", "properties": tag},
+    ]
+    destroyed = []
+    created = []
+
+    def pw_cli(command, *args):
+        if command == "destroy":
+            destroyed.append(args[0])
+        else:
+            assert command == "create-node" and args[0] == "adapter"
+            rate = 44100 if not created else 48000
+            name = pa.SINK if not created else pa.SINK + "_48000"
+            props = args[1]
+            assert "node.description" not in props
+            assert {
+                "factory.name=support.null-audio-sink", f"node.name={name}", f"audio.rate={rate}",
+                "audio.format=F32LE", "media.class=Audio/Sink", "soloist.lite.managed=true",
+                "object.linger=true", "priority.session=0",
+            } <= set(props.split())
+            assert "audio.position=[ FL FR ]" in props
+            pactl.lists["sinks"].append({"index": 23 + len(created), "name": name, "properties": tag})
+            created.append(name)
+        return True
+
+    monkeypatch.setattr(pa, "_pw_cli", pw_cli)
+    recorder = Mock(url="unix:///tmp/test/audio.caf")
+    launch = Mock(return_value=recorder)
+    monkeypatch.setattr(caf, "Sender", launch)
+    sink = make_sink(tmp_path, high_precision=True)
+    assert destroyed == ["soloist_lite_32000"]
+    assert sink.refresh()
+    launch.assert_called_once_with("soloist_lite.monitor", 44100)
+    pactl.lists["sink-inputs"] = [spotify(48000)]
+    assert sink.refresh(force=True)
+    launch.assert_called_with("soloist_lite_48000.monitor", 48000)
+    assert pactl.moves == [("move-sink-input", "21", "soloist_lite_48000")]
+    sink.finish_switch()
+    assert created == ["soloist_lite", "soloist_lite_48000"]
+    sink.close()
+    assert destroyed == ["soloist_lite_32000", "soloist_lite_48000", "soloist_lite"]
+    assert not pactl.loaded and not pactl.unloaded
+
+
+@pytest.mark.parametrize("created", [True, False])
+def test_pipewire_command_failure_or_missing_node_uses_pulse_module(
+    pactl, tmp_path, monkeypatch, created,
+):
+    pactl.name = "PulseAudio (on PipeWire 1.6.12)"
+    monkeypatch.setattr(pa.shutil, "which", lambda _: "/usr/bin/pw-cli")
+    command = Mock(return_value=created)
+    monkeypatch.setattr(pa, "_pw_cli", command)
+    sink = make_sink(tmp_path)
+    assert pactl.loaded[0][1] == "module-null-sink"
+    assert "norewinds=yes" not in pactl.loaded[0]
+    sink.close()
+    command.assert_called_once()
+    assert pactl.unloaded == ["47"]
+
+
+def test_native_pulse_does_not_use_pw_cli_even_if_installed(pactl, tmp_path, monkeypatch):
+    monkeypatch.setattr(pa.shutil, "which", lambda _: "/usr/bin/pw-cli")
+    command = Mock()
+    monkeypatch.setattr(pa, "_pw_cli", command)
+    sink = make_sink(tmp_path)
+    assert "norewinds=yes" in pactl.loaded[0]
+    sink.close()
+    command.assert_not_called()
+
+
+def test_wait_for_pipewire_pulse_and_preserve_a_replacement_sink(pactl, tmp_path, monkeypatch):
+    pactl.name = "PulseAudio (on PipeWire 1.6.12)"
+    monkeypatch.setattr(pa.shutil, "which", lambda _: "/usr/bin/pw-cli")
+    monkeypatch.setattr(pa.time, "sleep", Mock())
+    command = Mock(return_value=True)
+    monkeypatch.setattr(pa, "_pw_cli", command)
+    # The new sink appears on the second query. A different client has taken
+    # the same name by shutdown, so we must not destroy it.
+    lookups = Mock(side_effect=[set(), set(), {pa.SINK}, set()])
+    monkeypatch.setattr(pa, "_private_nodes", lookups)
+    sink = make_sink(tmp_path)
+    assert not pactl.loaded
+    sink.close()
+    command.assert_called_once()
+    assert command.call_args.args[0] == "create-node"
 
 
 def test_moved_streams_are_moved_back_and_foreign_streams_are_untouched(pactl, tmp_path):

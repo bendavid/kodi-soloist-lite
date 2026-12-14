@@ -3,9 +3,11 @@
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import caf
@@ -16,6 +18,7 @@ import xbmc
 
 SINK = "soloist_lite"
 _SAP_PORT = 9875
+_SINK_NAME = re.compile(rf"{SINK}(?:_[0-9]+)?")
 
 
 def _pactl(*args, quiet=False):
@@ -37,7 +40,51 @@ def _pactl_list(kind):
         return []
 
 
-def _unload_stale():
+def _pw_cli(*args):
+    try:
+        result = subprocess.run(
+            ["pw-cli", *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, text=True, errors="replace", timeout=3, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        utils.log(f"pw-cli {args[0]} failed: {exc}", xbmc.LOGWARNING)
+        return False
+    if result.returncode:
+        utils.log(f"pw-cli {args[0]} failed: {result.stderr.strip()}", xbmc.LOGWARNING)
+        return False
+    return True
+
+
+def _private_nodes():
+    """Find only nodes created by this add-on, including after an unclean exit."""
+    return {
+        sink["name"] for sink in _pactl_list("sinks")
+        if _SINK_NAME.fullmatch(sink.get("name", ""))
+        and sink.get("properties", {}).get("soloist.lite.managed") == "true"
+    }
+
+
+def _create_node(name, rate):
+    # Kodi 21's native PipeWire backend can deadlock rescanning devices as
+    # pactl disconnects. Leave node.description unset so Kodi ignores this
+    # internal sink. Its name and monitor are still available to audio clients.
+    properties = (
+        f"{{ factory.name=support.null-audio-sink node.name={name} media.class=Audio/Sink "
+        f"audio.position=[ FL FR ] audio.format=F32LE audio.rate={rate} "
+        "node.virtual=true device.class=abstract priority.session=0 "
+        "object.linger=true soloist.lite.managed=true }"
+    )
+    if not _pw_cli("create-node", "adapter", properties):
+        return False
+    # The Pulse bridge may see the new node a little later. Check its name
+    # and marker since pw-cli can return success for a rejected request.
+    if name in _private_nodes():
+        return True
+    time.sleep(0.05)
+    return name in _private_nodes()
+
+
+def _unload_stale(native=False):
     """Only clean up modules in this add-on's private namespace."""
     stale = []
     for line in _pactl("list", "short", "modules").splitlines():
@@ -55,6 +102,9 @@ def _unload_stale():
             _pactl("unload-module", index)
     for index in stale:
         _pactl("unload-module", index)
+    if native:
+        for name in _private_nodes():
+            _pw_cli("destroy", name)
 
 
 def input_rate(stream):
@@ -173,8 +223,9 @@ class AudioSink:
         if not info.get("server_name"):
             raise RuntimeError("Cannot reach the audio server with pactl -f json info")
         self.pipewire = "pipewire" in info["server_name"].lower()
+        self._native = self.pipewire and bool(shutil.which("pw-cli"))
         utils.log(f"Audio server: {info['server_name']}")
-        _unload_stale()
+        _unload_stale(self._native)
         self._watch = _Subscription()
         try:
             self._sink_for(self.preferred)
@@ -185,6 +236,13 @@ class AudioSink:
     def _sink_for(self, rate):
         if rate not in self._sinks:
             name = SINK if rate == self.preferred else f"{SINK}_{rate}"
+            if self._native:
+                if _create_node(name, rate):
+                    self._sinks[rate] = name, None
+                    utils.log(f"Created private PipeWire sink {name} at {rate} Hz")
+                    return name
+                utils.log("Cannot create private PipeWire sink, trying module-null-sink", xbmc.LOGWARNING)
+                self._native = False
             args = (
                 "load-module", "module-null-sink", f"sink_name={name}",
                 "format=float32le", f"rate={rate}", "channels=2",
@@ -318,6 +376,10 @@ class AudioSink:
     def close(self):
         self._watch.close()
         self.stop()
-        for _, module in reversed(self._sinks.values()):
-            _pactl("unload-module", module)
+        native = _private_nodes() if any(mod is None for _, mod in self._sinks.values()) else set()
+        for name, module in reversed(self._sinks.values()):
+            if module is not None:
+                _pactl("unload-module", module)
+            elif name in native:
+                _pw_cli("destroy", name)
         self._sinks.clear()

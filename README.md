@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.4.0.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.4.1.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -41,7 +41,10 @@ Choose **Retry startup** in the program add-on after fixing a dependency.
   builds checked for this release require glibc 2.38 or newer. Library
   requirements can change with upstream builds.
 - A running PulseAudio server or PipeWire with `pipewire-pulse`, accessible
-  from Kodi. The add-on uses `pactl` with JSON output and `module-null-sink`.
+  from Kodi. The add-on uses `pactl` with JSON output. On PipeWire, keep
+  `pw-cli` installed so Soloist Lite can create its private sink without
+  triggering a device rescan in Kodi 21. On PulseAudio or when native node
+  creation is unavailable, the add-on uses `module-null-sink`.
   Install `parec` or `pacat` for 32-bit float or 24-bit audio. Many distributions
   package these tools in `pulseaudio-utils`. The 16-bit fallback requires
   `module-rtp-send`.
