@@ -32,7 +32,7 @@ hat Soloist Zugriff auf dieselben Dateien und Geräte.
    der Eingabe startet der Dienst automatisch. Wähle in der Spotify-App im
    selben Netzwerk das Gerät **Kodi** aus.
 
-Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.3.0.zip).
+Für die manuelle Installation gibt es die [ZIP-Datei des Dienstes](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.4.0.zip).
 Wenn deinem System libatomic fehlt, installiere zusätzlich das [optionale libatomic-Add-on](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Wähle anschließend im Programm-Add-on **Start erneut versuchen**.
 
@@ -93,19 +93,20 @@ und können sich mit künftigen Versionen ändern.
 
 ### Cover bei der Wiedergabe
 
-Soloist Lite zeigt das von Spotify gelieferte Cover sofort an. Bei erkannten
-Spotify-Albumcovern sucht das Add-on im Hintergrund nach einer Version mit
-höherer Auflösung. Ist sie verfügbar, verwendet Kodi sie für das Cover und
-den Hintergrund. Andernfalls bleibt das ursprüngliche Bild erhalten.
+Soloist Lite lädt das hochauflösende Cover, sobald Soloist die Bildadresse
+übermittelt. Enthält die Warteschlange ein Cover für den nächsten Titel,
+bereitet das Add-on es vorab vor. Die Musik startet unabhängig davon. Beim
+ersten Titel oder nach einem Titelsprung kann es daher kurz dauern, bis das
+Cover erscheint. Ist die große Version nicht verfügbar, verwendet das Add-on
+das von Soloist gelieferte Cover.
 
-Kodi 21 speichert quadratische Bilder standardmäßig mit bis zu 720 × 720
-Pixeln im Cache, auch wenn sie als Hintergrund dienen. Für mehr Details
-kannst du in der Datei `advancedsettings.xml` deines Kodi-Profils unter
-`<advancedsettings>` den Wert
-[`<imageres>2000</imageres>`](https://kodi.wiki/view/Advancedsettings.xml#imageres)
-setzen. Das betrifft alle neu zwischengespeicherten Bilder dieses Profils
-und kann den Bedarf an Speicherplatz und Arbeitsspeicher erhöhen.
-Soloist Lite ändert diese Einstellung nicht.
+Während der Wiedergabe erscheint das vollständige Cover mittig auf einem
+schwarzen Hintergrund, der zum Bildschirmformat passt. Das Vorschaubild
+bleibt unverändert. Das Add-on verwendet dafür Kodis temporäres Verzeichnis
+und Pillow (`script.module.pil`). Änderungen am Skin oder an der Datei
+`advancedsettings.xml` sind nicht nötig. Ohne Pillow bleibt das Vorschaubild
+verfügbar. Falls der Skin den Hintergrund vergrößert oder ersetzt, deaktiviere
+die Fanart-Animation oder die Diashow, um das ganze Cover zu sehen.
 
 ### Audioausgabe
 
@@ -185,6 +186,8 @@ ersetzt anschließend den Stream in Kodi. Der Spotify-Benutzername steht
 unter `Window(Home).Property(soloist.user)` zur Verfügung.
 
 ## Entwicklung
+
+Die Tests benötigen pytest und Pillow. Für die Paketskripte reicht Python.
 
 ```sh
 ./scripts/build-zip.sh    # einzelne ZIP-Dateien in dist/

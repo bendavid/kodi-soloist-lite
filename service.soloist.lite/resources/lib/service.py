@@ -123,7 +123,10 @@ class Session:
             if self._status not in ("playing", "buffering"):
                 self._start_time = time.monotonic()
                 self._next_check = 0
+                self.send("get_queue", limit=1)
         else:
+            if status == "idle":
+                self._player.on_queue([])
             keep_stream = self._player.on_status(status)
             if status == "idle" or (status == "paused" and not keep_stream):
                 self._sink.stop()
@@ -172,12 +175,13 @@ class Session:
                 self.send("get_state")
             else:
                 self._on_status("idle")
-        elif kind == "playback_state":
-            self._player.on_track(message.get("item"))
-            self._on_status(status)
-            self._pin_volume(message.get("volume"))
-        elif kind == "track_changed":
-            self._player.on_track(message.get("item"))
+        elif kind in ("playback_state", "track_changed"):
+            self._player.on_track(message.get("item"), active=status in ("playing", "buffering"))
+            if kind == "playback_state":
+                self._on_status(status)
+                self._pin_volume(message.get("volume"))
+        elif kind == "queue_changed":
+            self._player.on_queue(message.get("upcoming"))
         elif kind == "playback_changed":
             self._on_status(status)
         elif kind == "volume_changed":

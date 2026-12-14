@@ -29,7 +29,7 @@ Kodi runs as root**, with access to the same files and devices.
    once. The service starts automatically. Select **Kodi** from Spotify's device
    list on the same network.
 
-For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.3.0.zip).
+For a manual installation, use the [service ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/service.soloist.lite/service.soloist.lite-1.4.0.zip).
 If the host is missing libatomic, also install the [optional libatomic ZIP](https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/tools.libatomic/tools.libatomic-1.0.0.zip).
 Choose **Retry startup** in the program add-on after fixing a dependency.
 
@@ -85,17 +85,18 @@ preferences and may change with future builds.
 
 ### Now Playing artwork
 
-Soloist Lite shows Spotify's supplied cover immediately. For recognised
-Spotify album covers it checks for a higher-resolution version in the
-background. If available, Kodi uses it for both the cover and the background.
-If the check fails, the original stays in place.
+Soloist Lite requests the high-resolution album cover as soon as Soloist
+identifies it. It also prepares the next track’s cover when the queue includes
+artwork. Audio starts independently, so on a first play or an unexpected skip
+the cover may take a moment to appear. If the large image is unavailable, the
+add-on uses the cover supplied by Soloist.
 
-Kodi 21 normally caches square images at up to 720 × 720 pixels, even when
-used as background art. To keep more detail, you can set
-[`<imageres>2000</imageres>`](https://kodi.wiki/view/Advancedsettings.xml#imageres)
-inside `<advancedsettings>` in your Kodi profile's `advancedsettings.xml`.
-This affects all newly cached artwork in that profile and can increase
-storage and memory use. Soloist Lite leaves this setting unchanged.
+On the Now Playing screen, the full cover is centred on a black background
+that fits the display. The thumbnail keeps the original image. This uses
+Kodi’s temporary directory and Pillow (`script.module.pil`) and requires no
+changes to your skin or `advancedsettings.xml`. Without Pillow the thumbnail
+still works. If the skin zooms or replaces the background, disable its fanart
+animation or slideshow to see the entire cover.
 
 ### Audio output
 
@@ -163,6 +164,8 @@ stops or replaces Kodi's stream. The current Spotify username remains available
 as `Window(Home).Property(soloist.user)`.
 
 ## Development
+
+The tests use pytest and Pillow. The package scripts only need Python.
 
 ```sh
 ./scripts/build-zip.sh    # standalone ZIPs in dist/

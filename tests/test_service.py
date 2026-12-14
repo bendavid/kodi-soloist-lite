@@ -116,6 +116,7 @@ def test_offer_optional_helper_only_when_absent(monkeypatch):
 
 def test_only_local_playback_opens_audio_and_rate_changes_reopen_once():
     s = service.Session.__new__(service.Session)
+    s.send = Mock()
     s._events = queue.SimpleQueue()
     s._device = device.Device()
     s._player = Mock()
@@ -138,8 +139,15 @@ def test_only_local_playback_opens_audio_and_rate_changes_reopen_once():
     s._events.put({"type": "playback_state", "is_active": False, "status": "playing"})
     s.tick()
     s._sink.refresh.assert_not_called()
+    s.send.assert_not_called()
+    s._player.on_track.assert_called_once_with(None, active=False)
     s._events.put({"type": "device_changed", "is_active": True})
     s.tick()
+    s.send.assert_called_once_with("get_queue", limit=1)
+    upcoming = [{"item": {"uri": "spotify:track:next"}}]
+    s._events.put({"type": "queue_changed", "upcoming": upcoming})
+    s.tick()
+    s._player.on_queue.assert_called_with(upcoming)
     s._player.on_status.assert_called_with("playing", format_changed=False)
     s._player.reopen.assert_not_called()
     rate(48000)

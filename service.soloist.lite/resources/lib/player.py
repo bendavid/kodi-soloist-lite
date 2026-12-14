@@ -15,6 +15,7 @@ import metadata
 import utils
 import xbmc
 import xbmcgui
+import xbmcvfs
 
 _ACTIVE = ("playing", "buffering")
 
@@ -40,7 +41,7 @@ class Player(xbmc.Player):
         self._closing = threading.Event()
         self._item = xbmcgui.ListItem(path=url)
         self._tag = self._item.getMusicInfoTag()
-        self._artwork = artwork.Artwork()
+        self._artwork = artwork.Artwork(xbmcvfs.translatePath("special://temp/"))
 
     # --- state helpers --------------------------------------------------
 
@@ -156,7 +157,19 @@ class Player(xbmc.Player):
             elif status == "idle" and self._playing_ours():
                 self.stop()
 
-    def on_track(self, item):
+    def on_queue(self, upcoming):
+        item = upcoming[0].get("item") if upcoming else None
+        with self._lock:
+            self._artwork.upcoming = metadata.cover_url(item)
+
+    def _apply_artwork(self, active):
+        art = self._artwork.poll(active)
+        if art is not None:
+            self._item.setArt(art)
+            return True
+        return False
+
+    def on_track(self, item, active=True):
         if self._closing.is_set():
             return
         info = metadata.track_info(item)
@@ -165,8 +178,13 @@ class Player(xbmc.Player):
             self._tag.setArtist(info["artist"])
             self._tag.setAlbum(info["album"])
             self._tag.setDuration(info["duration"])
-            if self._artwork.select(info["cover"]):
-                self._item.setArt({"thumb": info["cover"], "fanart": info["cover"]})
+            # Window.getWidth() reports the skin's design size, even on 4K TVs.
+            width = xbmc.getInfoLabel("System.ScreenWidth")
+            height = xbmc.getInfoLabel("System.ScreenHeight")
+            if width.isdecimal() and height.isdecimal() and int(width) and int(height):
+                self._artwork.screen = (int(width), int(height))
+            self._artwork.current = info["cover"]
+            self._apply_artwork(active)
             if self._starting:
                 # Kodi can already report the URL while it is still opening
                 # the audio device. onAVStarted publishes the latest tag.
@@ -177,15 +195,12 @@ class Player(xbmc.Player):
                 utils.notification(info["artist"] or info["album"], info["title"])
 
     def refresh_artwork(self):
-        # Keep artwork work out of audio startup, including rate changes.
-        if self._starting or not self._ours or self._released:
-            return
-        cover = self._artwork.poll()
-        if cover:
-            with self._lock:
-                self._item.setArt({"thumb": cover, "fanart": cover})
-                if self._playing_ours():
-                    self.updateInfoTag(self._item)
+        with self._lock:
+            if self._closing.is_set() or self._released:
+                return
+            changed = self._apply_artwork(True)
+            if changed and self._ours and not self._starting and self._playing_ours():
+                self.updateInfoTag(self._item)
 
     def reopen(self):
         """Ask Kodi to read a fresh CAF header or SDP on a format change."""
@@ -214,6 +229,8 @@ class Player(xbmc.Player):
     def onAVStarted(self):
         utils.debug("kodi: onAVStarted")
         with self._lock:
+            if self._closing.is_set():
+                return
             self._starting = False
             self._caf_deadline = None
             if self._playing_ours():
@@ -221,6 +238,7 @@ class Player(xbmc.Player):
                 if self._reopen:
                     self.stop()
                     return
+                self._apply_artwork(False)
                 self.updateInfoTag(self._item)
             else:
                 self._reopen = False

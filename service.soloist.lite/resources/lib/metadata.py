@@ -10,13 +10,21 @@ def _name(entity):
     return ((entity or {}).get("decorations") or {}).get("identity", {}).get("name", "")
 
 
-def cover_url(item):
+def _cover(item):
     covers = (item.get("decorations") or {}).get("visual_identity", {}).get("cover") or []
     by_size = {cover.get("size"): cover.get("url") for cover in covers if cover.get("url")}
     for size in _COVER_PREFERENCE:
         if by_size.get(size):
             return by_size[size]
     return next(iter(by_size.values()), "")
+
+
+def cover_url(item):
+    """Queue entries can carry the cover on the parent album."""
+    if not item:
+        return ""
+    parent = ((item.get("decorations") or {}).get("parent") or {}).get("entity")
+    return _cover(item) or _cover(parent or {})
 
 
 def track_info(item):

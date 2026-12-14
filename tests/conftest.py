@@ -82,6 +82,7 @@ _module(
     executebuiltin=lambda command, wait=False: None,
     executeJSONRPC=lambda request: '{"result": []}',
     getCondVisibility=lambda condition: False,
+    getInfoLabel=lambda label: {"System.ScreenWidth": "1920", "System.ScreenHeight": "1080"}.get(label, ""),
 )
 _module("xbmcgui", ListItem=_ListItem, Window=lambda n: types.SimpleNamespace(setProperty=lambda *args: None))
 _module("xbmcaddon", Addon=_Addon)

@@ -60,3 +60,11 @@ def test_cover_falls_back_to_any_size():
     item = {"decorations": {"visual_identity": {"cover": [{"url": "u", "size": "odd"}]}}}
     assert metadata.cover_url(item) == "u"
 
+
+def test_queue_cover_can_come_from_the_parent_album():
+    album = {"decorations": {"visual_identity": {"cover": [{"url": "album"}]}}}
+    item = {"decorations": {"parent": {"entity": album}}}
+    assert metadata.cover_url(item) == "album"
+    item["decorations"]["visual_identity"] = {"cover": [{"url": "track"}]}
+    assert metadata.cover_url(item) == "track"
+

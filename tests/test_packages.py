@@ -35,7 +35,7 @@ def test_repository_and_packages_match_source():
             assert (repo / name / asset.text).read_bytes() == (path / asset.text).read_bytes()
     service = index.find(f"./addon[@id='{SERVICE}']")
     deps = {d.get("addon"): d.get("optional") for d in service.findall("requires/import")}
-    assert deps == {"xbmc.python": None, "tools.libatomic": "true"}
+    assert deps == {"xbmc.python": None, "script.module.pil": "true", "tools.libatomic": "true"}
     settings = ET.parse(ROOT / SERVICE / "resources/settings.xml")
     assert settings.find("./section").get("id") == SERVICE
     base = "https://raw.githubusercontent.com/bendavid/kodi-soloist-lite/main/repo/"
